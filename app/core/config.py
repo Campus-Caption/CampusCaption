@@ -51,8 +51,12 @@ class Settings(BaseSettings):
     stt_local_model: str = "parakeet"          # nemotron | parakeet | whisper-turbo | whisper-small | voxtral
     stt_default_language: str = "de"         # auto | de | en | ...
     stt_model_dir: str = "./data/models"       # downloaded model files live here (mount as a volume in Docker)
-    stt_device: str = "auto"                   # Whisper only: auto | cpu | cuda
+    stt_device: str = "auto"                   # auto | cpu | cuda (NVIDIA GPU; Parakeet/Nemotron need requirements-gpu.txt)
     stt_threads: int = 0                       # CPU threads for local inference, 0 = automatic
+    # Caption timing. Lower = words appear sooner; slow computers automatically preview less often.
+    stt_partial_interval: float = 0.3          # shortest time between two live previews of a sentence (s)
+    stt_partial_min_s: float = 0.4             # speech needed before the first preview (s)
+    stt_endpoint_ms: int = 480                 # silence that ends a sentence (ms); longer = fewer mid-sentence cuts
     stt_preload: bool = True                   # load the default local model at startup
     stt_max_sessions: int = 4                  # simultaneously open caption sessions
     stt_session_retention_hours: int = 12      # how long a finished session stays readable

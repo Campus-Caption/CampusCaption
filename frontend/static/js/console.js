@@ -230,9 +230,18 @@ async function openMic(n) {
     audio: { deviceId: dev ? { exact: dev } : undefined, channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
   });
   await listMics();
-  m.ctx = new AudioContext({ latencyHint: "interactive" });
+  // A 16 kHz context lets the browser resample properly. Firefox refuses to connect a microphone to a context
+  // with another rate; then the context runs at the device rate and the worklet resamples (anti-aliased).
+  let src;
+  try {
+    m.ctx = new AudioContext({ sampleRate: 16000, latencyHint: "interactive" });
+    src = m.ctx.createMediaStreamSource(m.stream);
+  } catch {
+    m.ctx?.close().catch(() => {});
+    m.ctx = new AudioContext({ latencyHint: "interactive" });
+    src = m.ctx.createMediaStreamSource(m.stream);
+  }
   await m.ctx.audioWorklet.addModule("/static/js/pcm-worklet.js");
-  const src = m.ctx.createMediaStreamSource(m.stream);
   m.node = new AudioWorkletNode(m.ctx, "pcm-processor");
   const mute = m.ctx.createGain(); mute.gain.value = 0;
   src.connect(m.node).connect(mute).connect(m.ctx.destination);
@@ -311,7 +320,8 @@ function showStats() {
     const st = S.mics[n].stats;
     if (!st) continue;
     const p = [];
-    if (st.avg_final_latency != null) p.push(`delay ${st.avg_final_latency} s`);
+    if (st.avg_first_words != null) p.push(`first words ${st.avg_first_words} s`);
+    if (st.avg_final_latency != null) p.push(`sentence done ${st.avg_final_latency} s after pause`);
     if (st.utterances != null) p.push(`${st.utterances} ${st.utterances === 1 ? "sentence" : "sentences"}`);
     if (st.backlog) p.push(`${st.backlog} waiting`);
     if (p.length) box.append(Object.assign(document.createElement("span"), { textContent: (secondMicOn() ? `Mic ${n}: ` : "") + p.join(", ") }));
