@@ -68,6 +68,11 @@ class Segmenter:
         return len(self._frames) * FRAME_SECONDS
 
     @property
+    def pausing(self) -> bool:
+        """The speaker has been quiet for the last ~100 ms (the sentence may be about to end)."""
+        return self.in_speech and self._silence_run >= 3
+
+    @property
     def position(self) -> float:
         return self._pos / SAMPLE_RATE
 

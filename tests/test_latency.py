@@ -71,6 +71,29 @@ async def test_preview_still_waiting_when_sentence_ends_is_cancelled():
     assert not [e for e in events if e["type"] == "partial"]
 
 
+@pytest.mark.asyncio
+async def test_no_preview_starts_while_the_speaker_pauses():
+    starts = []
+
+    async def final(a):
+        return "Fertig."
+
+    async def preview(a):
+        starts.append(len(a) / 16000)
+        return "wort " * int(len(a) / 16000 * 3)
+
+    rec = ChunkedRecognizer([].append, final, preview=preview, vad=ThresholdVad(), partial_interval=0.05,
+                            endpoint_ms=1500)  # long endpoint: the pause does not end the sentence
+    await rec.start()
+    await _stream(rec, speech(1.5))
+    n_speaking = len(starts)
+    await _stream(rec, silence(1.0))       # a pause inside the sentence: nothing new to show
+    assert len(starts) == n_speaking, "previews must not start during a pause"
+    await _stream(rec, speech(1.0))
+    assert len(starts) > n_speaking, "previews resume when the speaker goes on"
+    await rec.stop()
+
+
 def _frames_until_cut(seg: Segmenter) -> int:
     for _ in range(20):
         seg.push(np.full(FRAME, 0.3, np.float32), 0.9)
