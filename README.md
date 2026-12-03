@@ -15,13 +15,6 @@ changing, clearing, exporting and ending captions (and streaming the microphone)
 for it once per browser tab. Viewers (overlay, caption feed) never need it. If it is empty, anyone who can reach the
 server can control captions, so only leave it empty on your own machine (127.0.0.1).
 
-**Lecture analysis.** With `ANTHROPIC_API_KEY` set, ending a session sends the transcript (text only) once to
-Claude (`CLAUDE_ANALYSIS_MODEL`, default Claude Opus 5.5). The professor gets a report: summary, topic timeline,
-where students may get lost, open audience questions, key terms, likely caption errors, review questions and ideas
-for the next lecture, plus exact numbers (duration, speaking pace, questions). It can be switched off in the
-console, is downloadable as Markdown, and is not stored on the server. Clear this with your data protection
-officer before using it with real lectures.
-
 **No audio on disk.** Audio only lives in RAM. `tests/test_no_audio_on_disk.py` streams audio through the whole
 pipeline and fails if any file is written or any audio shows up in the logs.
 
@@ -33,12 +26,12 @@ pipeline and fails if any file is written or any audio shows up in the logs.
    `run.bat` downloads the Parakeet model (~465 MB) once during setup and loads it at startup, so the first caption is instant.
 4. **Open overlay** shows the captions for the beamer.
 
-Manual start: `pip install -r requirements-local.txt` then `python main.py`. Docker: `docker compose up --build`.
+Manual start: `pip install -r requirements.txt` then `python main.py`. Docker: `docker compose up --build`.
 
 ## Students on their phones
 
 Students can follow the captions on their own phones, with no app and no account. They can choose the text size
-and colours, and scroll back to the start of the lecture.
+and colours. A student who joins late sees the last 100 words and can scroll back through the last 500.
 
 1. In `.env` set `HOST=0.0.0.0` and a `LECTURER_SECRET` (the server refuses to listen on the network without one),
    then restart. Windows asks once whether to allow Python through the firewall: allow it for private networks.
@@ -57,7 +50,7 @@ remove the text from the phones as well.
 - `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), optional Claude cleanup, session manager
 - `app/templates/`, `frontend/static/` - console (`/`), overlay (`/overlay`) and the students' phone view (`/watch`, `/j/<code>`)
 - `scripts/stt_smoke.py` - run a WAV through a real local model and report speed
-- `tests/` - `pip install -r requirements-dev.txt && pytest`
+- `tests/` - `pip install -r requirements.txt && pytest`
 
 ## How we work
 

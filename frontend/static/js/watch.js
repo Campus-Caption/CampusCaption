@@ -1,6 +1,6 @@
 // Students' phone view.  /watch?session=ID  (from the QR code / room code)   /watch?code=K7P42Q  (code not found)
-// Reuses CaptionFeed from captions-view.js. Gets the whole lecture so far once (?history=all), keeps scrollback
-// across reconnects, and stops following the live line while the student scrolls up to re-read.
+// Reuses CaptionFeed from captions-view.js. Gets the last ~100 words on joining (?words=100), keeps at most 500 words of
+// scrollback across reconnects, and stops following the live line while the student scrolls up to re-read.
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const sid = q.get("session");
@@ -78,7 +78,7 @@ $("join-form").addEventListener("submit", async (e) => {
 
 // ------------------------------------------------------------------ captions
 const capsEl = $("caps");
-const renderer = new CaptionFeed.Renderer(capsEl, { maxHistory: 3000, keepOlder: true });
+const renderer = new CaptionFeed.Renderer(capsEl, { maxHistory: 3000, maxWords: 500, keepOlder: true });
 const NEAR_BOTTOM = 40; // px: closer than this to the end counts as "reading live"
 
 function atBottom() { return capsEl.scrollHeight - capsEl.scrollTop - capsEl.clientHeight < NEAR_BOTTOM; }
@@ -132,7 +132,7 @@ function watch(sessionId) {
       else if (ev.type === "clear") showStatus(lastStatus);
       else if (ev.type === "ended") end();
     },
-  }, { query: "history=all" });
+  }, { query: "words=100" });
 
   function end() {
     ended = true;
