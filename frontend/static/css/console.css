@@ -20,10 +20,6 @@
   --tally: var(--tha-pink);       /* on air */
   --standby: #d99a00;             /* loading: functional amber */
   --level: #2f9e62;               /* mic level: functional green */
-  --s1: var(--tha-pink-ink);      /* lecturer mic, on light */
-  --s2: #4a4a4a;                  /* audience mic, on light */
-  --s1-on-dark: var(--tha-pink);
-  --s2-on-dark: #d4d4d4;
   --focus: var(--tha-pink);
   --font: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, "Segoe UI", sans-serif;
 }
@@ -72,8 +68,6 @@ body[data-state="loading"] .tally { background: var(--standby); }
 .preview .cap-scroll { max-height: calc(1.35em * 5 + 1.4em); }
 .preview .cap-line { max-width: 40ch; }
 .preview .cap-line:not(:last-child) { color: #b3b3b3; }
-.preview .cap-line[data-speaker="1"] .cap-speaker { color: var(--s1-on-dark); }
-.preview .cap-line[data-speaker="2"] .cap-speaker { color: var(--s2-on-dark); }
 .preview-empty { position: absolute; left: 2rem; right: 2rem; bottom: 1.25rem; margin: 0; max-width: 46ch; color: var(--monitor-dim); font-size: 1.0625rem; font-weight: 400; }
 .preview-empty b { color: #ececec; font-weight: 700; }
 .preview:has(.cap-line) .preview-empty { display: none; }
@@ -91,7 +85,7 @@ progress::-moz-progress-bar { background: var(--standby); }
 .detail:empty { display: none; }
 .stats { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0 0 0 auto; color: var(--monitor-dim); font-size: .9375rem; font-variant-numeric: tabular-nums; }
 .stats:empty { display: none; }
-.stats .warn { color: var(--s2-on-dark); flex-basis: 100%; }
+.stats .warn { color: #d4d4d4; flex-basis: 100%; }
 
 /* ---------- buttons ---------- */
 button, .primary { font: inherit; cursor: pointer; border: 0; }
@@ -146,16 +140,25 @@ select:hover, input[type="text"]:hover { border-color: var(--ink); }
 .check .hint { display: block; font-weight: 400; }
 #polish-hint { margin-top: .5rem; }
 
-/* microphone channel strips: the coloured edge is the speaker colour used on the captions */
+/* microphone channel strips: the coloured edge is the speaker colour used on the captions (light variants) */
 .strip {
+  --sc: #c8003c;
   display: grid; grid-template-columns: 2.25rem minmax(0, 1.6fr) minmax(0, 1fr) minmax(8rem, 1.4fr) 2.5rem;
   align-items: center; gap: .75rem; padding: .65rem .75rem .65rem 0;
-  background: var(--paper); border-radius: 8px; border-left: 5px solid var(--s1);
+  background: var(--paper); border-radius: 8px; border-left: 5px solid var(--sc);
 }
+.strip[data-color="2"] { --sc: #4a4a4a; }
+.strip[data-color="3"] { --sc: #0b5cad; }
+.strip[data-color="4"] { --sc: #8a5a00; }
+.strip[data-color="5"] { --sc: #1b6e2d; }
+.strip[data-color="6"] { --sc: #7b1fa2; }
+.strip[data-color="7"] { --sc: #b23c00; }
+.strip[data-color="8"] { --sc: #00695c; }
 .strip + .strip { margin-top: .5rem; }
-.strip.s2 { border-left-color: var(--s2); }
-.ch { justify-self: center; font-weight: 800; font-size: 1.125rem; color: var(--s1); font-variant-numeric: tabular-nums; }
-.s2 .ch { color: var(--s2); }
+.ch { justify-self: center; font-weight: 800; font-size: 1.125rem; color: var(--sc); font-variant-numeric: tabular-nums; }
+.strip .clean { grid-column: 2 / -1; display: flex; gap: .6rem; align-items: baseline; font-size: .9375rem; cursor: pointer; }
+.strip .clean input { accent-color: var(--tha-pink-ink); }
+.strip .clean .hint { display: inline; }
 .name input { font-weight: 700; }
 .strip-end { width: 2.5rem; height: 2.5rem; }
 .x { display: grid; place-items: center; background: none; border-radius: 6px; color: var(--muted); }

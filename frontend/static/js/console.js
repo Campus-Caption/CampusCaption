@@ -1,4 +1,4 @@
-// Lecturer console: local model choice, on/off, one or two microphones -> WebSocket (one per mic), live preview.
+// Lecturer console: local model choice, on/off, one or more microphones -> WebSocket (one per mic), live preview.
 const $ = (id) => document.getElementById(id);
 const store = {
   get() { try { return JSON.parse(localStorage.getItem("cc-console") || "{}"); } catch { return {}; } },
@@ -8,10 +8,9 @@ const store = {
 const S = {
   info: null, sessionId: null, feed: null,
   running: false, wantOn: false, state: "idle", patchTimer: null,
-  // one entry per microphone: stream, audio graph, ingest socket
-  mics: { 1: { n: 1, retry: 0, stats: null }, 2: { n: 2, retry: 0, stats: null } },
+  // one entry per microphone row (numbered 1..n): its row element, stream, audio graph, ingest socket
+  mics: {},
 };
-const MIC_DEFAULT_LABELS = ["Lecturer", "Audience"];
 const renderer = new CaptionFeed.Renderer($("caps"));
 
 function settings() {
@@ -19,7 +18,7 @@ function settings() {
     local_model: $("local-model").value,
     language: $("language").value,
     polish: $("polish").checked,
-    speakers: [1, 2].map((n) => $(`label-${n}`).value.trim() || MIC_DEFAULT_LABELS[n - 1]),
+    mic_labels: activeMics().map((n) => micEl(n, ".mic-label").value.trim()),
   };
 }
 
@@ -72,9 +71,10 @@ function renderSettings(info) {
   sel.value = models.some((m) => m.id === wanted && m.available) ? wanted : (models.find((m) => m.available)?.id || "");
   $("model-hint").textContent = sel.value ? info.privacy : "No local model installed: pip install -r requirements-local.txt";
   $("language").value = saved.language || d.language;
-  const labels = saved.speakers || d.speakers || MIC_DEFAULT_LABELS;
-  [1, 2].forEach((n) => ($(`label-${n}`).value = labels[n - 1] || MIC_DEFAULT_LABELS[n - 1]));
-  setSecondMic(!!saved.mic2On, false);
+  $("mic-list").textContent = "";
+  S.mics = {};
+  const count = Math.max(1, Math.min(maxMics(), saved.micCount || 1));
+  for (let n = 1; n <= count; n++) addMicRow(n);
   $("polish").checked = !!(saved.polish ?? d.polish) && info.polish.available;
   $("polish").disabled = !info.polish.available;
   $("polish").closest("label").hidden = !info.polish.available; // optional extra: only shown once ANTHROPIC_API_KEY is set
@@ -185,38 +185,108 @@ function setState(st) {
 }
 
 // ------------------------------------------------------------------ microphones + ingest
-// Each microphone gets its own audio graph and its own ingest socket (?mic=1 / ?mic=2), so the server runs one
-// recognizer per mic and labels the captions with that mic's speaker name.
-const secondMicOn = () => !$("mic-row-2").hidden;
-const activeMics = () => (secondMicOn() ? [1, 2] : [1]);
+// Each microphone gets its own audio graph and its own ingest socket (?mic=1, ?mic=2, ...), so the server runs one
+// recognizer per mic and labels the captions with that mic's name. Rows are numbered 1..n; only the last one can
+// be removed, so a running microphone never changes its number.
+const activeMics = () => Object.keys(S.mics).map(Number).sort((a, b) => a - b);
+const maxMics = () => S.info?.max_mics || 4;
+const micEl = (n, sel) => S.mics[n].row.querySelector(sel);
+
+function addMicRow(n) {
+  const saved = store.get();
+  const row = $("mic-row-tpl").content.firstElementChild.cloneNode(true);
+  row.dataset.color = String(((n - 1) % 8) + 1); // same colour as this mic's captions
+  row.querySelector(".ch").textContent = n;
+  const [devText, labelText] = row.querySelectorAll(".sr-only");
+  devText.textContent = `Microphone ${n} device`;
+  labelText.textContent = `Microphone ${n} name`;
+  row.querySelector(".meter").setAttribute("aria-label", `Microphone ${n} level`);
+  const label = row.querySelector(".mic-label");
+  label.value = (saved.mic_labels || [])[n - 1] || "";
+  label.placeholder = `Name (empty: Mic ${n})`;
+  const clean = row.querySelector(".mic-clean");
+  clean.checked = (saved.micClean || [])[n - 1] ?? true;
+  const remove = row.querySelector(".mic-remove");
+  remove.setAttribute("aria-label", `Remove microphone ${n}`);
+  S.mics[n] = { n, retry: 0, stats: null, row };
+  $("mic-list").append(row);
+
+  const dev = row.querySelector(".mic-dev");
+  dev.addEventListener("change", () => { store.set({ [`mic${n}`]: dev.value }); checkSameDevice(); reopenMic(n); });
+  label.addEventListener("input", onSettingsChange);
+  clean.addEventListener("change", () => {
+    store.set({ micClean: activeMics().map((k) => micEl(k, ".mic-clean").checked) });
+    reopenMic(n);
+  });
+  remove.onclick = () => removeMicRow(n);
+  if (S.devices) fillDevices(n);
+  updateMicRows();
+}
+
+function removeMicRow(n) {
+  if (n === 1 || n !== activeMics().at(-1)) return;
+  if (S.wantOn) stopMic(n);
+  S.mics[n].row.remove();
+  delete S.mics[n];
+  updateMicRows();
+  onSettingsChange();
+  $("add-mic").focus();
+}
+
+function updateMicRows() {
+  const ns = activeMics();
+  for (const n of ns) {
+    const btn = micEl(n, ".mic-remove");
+    const removable = n > 1 && n === ns.at(-1);
+    btn.style.visibility = removable ? "" : "hidden";
+    btn.disabled = !removable;
+  }
+  $("add-mic").hidden = ns.length >= maxMics();
+  store.set({ micCount: ns.length });
+  checkSameDevice();
+}
+
+function addMic() {
+  const n = activeMics().length + 1;
+  if (n > maxMics()) return;
+  addMicRow(n);
+  onSettingsChange();
+  micEl(n, ".mic-dev").focus();
+  if (S.wantOn) startMic(n).catch((e) => notice(`Microphone ${n}: ` + micError(e), "error"));
+}
+
+function fillDevices(n) {
+  const saved = store.get();
+  const sel = micEl(n, ".mic-dev");
+  const keep = sel.value || saved[`mic${n}`] || (n === 1 ? saved.mic : "") || "";
+  sel.textContent = "";
+  sel.appendChild(Object.assign(document.createElement("option"), { value: "", textContent: "Default microphone" }));
+  S.devices.forEach((d, i) => sel.appendChild(Object.assign(document.createElement("option"), { value: d.deviceId, textContent: d.label || `Microphone ${i + 1}` })));
+  sel.value = S.devices.some((d) => d.deviceId === keep) ? keep : "";
+}
 
 async function listMics() {
-  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
-  const saved = store.get();
-  for (const n of [1, 2]) {
-    const sel = $(`mic-${n}`);
-    const keep = sel.value || saved[`mic${n}`] || (n === 1 ? saved.mic : "") || "";
-    sel.textContent = "";
-    sel.appendChild(Object.assign(document.createElement("option"), { value: "", textContent: "Default microphone" }));
-    devices.forEach((d, i) => sel.appendChild(Object.assign(document.createElement("option"), { value: d.deviceId, textContent: d.label || `Microphone ${i + 1}` })));
-    sel.value = devices.some((d) => d.deviceId === keep) ? keep : "";
-  }
+  S.devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+  activeMics().forEach(fillDevices);
   checkSameDevice();
 }
 
 function checkSameDevice() {
-  const same = secondMicOn() && $("mic-1").value === $("mic-2").value;
-  $("mic-hint").textContent = same ? "Both rows use the same microphone. Pick a different device for microphone 2." : "";
+  const seen = new Map();
+  let clash = null;
+  for (const n of activeMics()) {
+    const v = micEl(n, ".mic-dev").value;
+    if (seen.has(v)) { clash = [seen.get(v), n]; break; }
+    seen.set(v, n);
+  }
+  $("mic-hint").textContent = clash ? `Microphones ${clash[0]} and ${clash[1]} use the same device. Pick a different one for microphone ${clash[1]}.` : "";
 }
 
-function setSecondMic(on, live = true) {
-  $("mic-row-2").hidden = !on;
-  $("add-mic").hidden = on;
-  store.set({ mic2On: on });
-  checkSameDevice();
-  if (!live || !S.wantOn) return;
-  if (on) startMic(2).catch((e) => notice("Microphone 2: " + micError(e), "error"));
-  else stopMic(2);
+// a changed device or clean-up setting takes effect at once while captions run
+function reopenMic(n) {
+  if (!S.wantOn || !S.mics[n]) return;
+  closeMic(n);
+  openMic(n).catch((e) => notice(`Microphone ${n}: ` + micError(e), "error"));
 }
 
 function micError(e) {
@@ -225,9 +295,11 @@ function micError(e) {
 
 async function openMic(n) {
   const m = S.mics[n];
-  const dev = $(`mic-${n}`).value;
+  const dev = micEl(n, ".mic-dev").value;
+  // The browser's clean-up helps a room microphone; a clip-on microphone sounds better without it.
+  const clean = micEl(n, ".mic-clean").checked;
   m.stream = await navigator.mediaDevices.getUserMedia({
-    audio: { deviceId: dev ? { exact: dev } : undefined, channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+    audio: { deviceId: dev ? { exact: dev } : undefined, channelCount: 1, echoCancellation: false, noiseSuppression: clean, autoGainControl: clean },
   });
   await listMics();
   // A 16 kHz context lets the browser resample properly. Firefox refuses to connect a microphone to a context
@@ -246,27 +318,29 @@ async function openMic(n) {
   const mute = m.ctx.createGain(); mute.gain.value = 0;
   src.connect(m.node).connect(mute).connect(m.ctx.destination);
   m.node.port.onmessage = (ev) => {
-    $(`meter-${n}`).style.width = Math.round(Math.min(1, ev.data.level * 6) * 100) + "%";
+    if (S.mics[n] === m) micEl(n, ".meter i").style.width = Math.round(Math.min(1, ev.data.level * 6) * 100) + "%";
     if (m.ws && m.ws.readyState === WebSocket.OPEN && m.ready) m.ws.send(ev.data.pcm);
   };
   m.stream.getAudioTracks()[0].addEventListener("ended", () => {
-    if (!S.wantOn || S.mics[n].stream !== m.stream) return;
+    if (!S.wantOn || S.mics[n]?.stream !== m.stream) return;
     notice(`Microphone ${n} was disconnected.`, "error");
-    if (n === 1) stop(); else stopMic(2);
+    if (n === 1) stop(); else stopMic(n);
   });
 }
 
 function closeMic(n) {
   const m = S.mics[n];
+  if (!m) return;
   m.stream?.getTracks().forEach((t) => t.stop());
   m.node?.disconnect();
   m.ctx?.close().catch(() => {});
   m.stream = m.node = m.ctx = null;
-  $(`meter-${n}`).style.width = "0";
+  micEl(n, ".meter i").style.width = "0";
 }
 
 async function openIngest(n) {
   const m = S.mics[n];
+  if (!m) return; // the row was removed meanwhile
   const proto = location.protocol === "https:" ? "wss" : "ws";
   m.ready = false;
   const ws = new WebSocket(`${proto}://${location.host}/api/captions/ws/ingest/${S.sessionId}?mic=${n}`);
@@ -304,6 +378,7 @@ async function startMic(n) {
 
 function stopMic(n) {
   const m = S.mics[n];
+  if (!m) return;
   clearInterval(m.pingTimer);
   if (m.ws && m.ws.readyState === 1) m.ws.send(JSON.stringify({ type: "stop" }));
   const ws = m.ws; m.ws = null; m.ready = false; m.stats = null;
@@ -324,7 +399,7 @@ function showStats() {
     if (st.avg_final_latency != null) p.push(`sentence done ${st.avg_final_latency} s after pause`);
     if (st.utterances != null) p.push(`${st.utterances} ${st.utterances === 1 ? "sentence" : "sentences"}`);
     if (st.backlog) p.push(`${st.backlog} waiting`);
-    if (p.length) box.append(Object.assign(document.createElement("span"), { textContent: (secondMicOn() ? `Mic ${n}: ` : "") + p.join(", ") }));
+    if (p.length) box.append(Object.assign(document.createElement("span"), { textContent: (activeMics().length > 1 ? `Mic ${n}: ` : "") + p.join(", ") }));
     slow ||= st.backlog >= 3;
   }
   if (slow) box.append(Object.assign(document.createElement("span"), { className: "warn", textContent: "This model is too slow for live captions on this computer. Choose Nemotron or Parakeet, or use a GPU." }));
@@ -365,7 +440,7 @@ async function start() {
 function stop() {
   S.wantOn = false;
   S.running = false;
-  [1, 2].forEach(stopMic);
+  activeMics().forEach(stopMic);
   setState({ state: "idle", message: "" });
 }
 
@@ -425,19 +500,7 @@ async function init() {
 
   $("power").onclick = () => (S.wantOn ? stop() : start());
   for (const id of ["language", "polish", "local-model"]) $(id).addEventListener("change", onSettingsChange);
-  for (const n of [1, 2]) {
-    $(`mic-${n}`).addEventListener("change", async () => {
-      store.set({ [`mic${n}`]: $(`mic-${n}`).value });
-      checkSameDevice();
-      if (S.wantOn && (n === 1 || secondMicOn())) {
-        closeMic(n);
-        openMic(n).catch((e) => notice(`Microphone ${n}: ` + micError(e), "error"));
-      }
-    });
-    $(`label-${n}`).addEventListener("input", onSettingsChange);
-  }
-  $("add-mic").onclick = () => { setSecondMic(true); $("mic-2").focus(); };
-  $("remove-mic").onclick = () => { setSecondMic(false); $("add-mic").focus(); };
+  $("add-mic").onclick = addMic;
 
   $("clear").onclick = async () => { if (S.sessionId) await api(`/api/captions/session/${S.sessionId}/clear`, { method: "POST" }); else renderer.reset(); };
   $("overlay-link").addEventListener("click", openCaptionScreen);

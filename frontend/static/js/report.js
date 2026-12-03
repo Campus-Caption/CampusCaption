@@ -19,18 +19,23 @@ const Report = (() => {
   }
 
   function figures(stats) {
-    const lec = stats.speakers.find((s) => s.speaker === 1);
-    const aud = stats.speakers.find((s) => s.speaker === 2);
     const rows = [
       ["Duration", stats.duration],
       ["Sentences", String(stats.sentences)],
       ["Words", stats.words.toLocaleString()],
       ["Speaking pace", stats.words_per_minute ? `${stats.words_per_minute} words/min` : null],
     ];
-    if (aud) rows.push([`${aud.label || "Microphone 2"} sentences`, String(aud.sentences)]);
     const questions = stats.speakers.reduce((n, s) => n + s.questions, 0);
     rows.push(["Questions asked", String(questions)]);
-    if (lec && aud) rows.push([`${lec.label || "Microphone 1"} share`, `${Math.round((lec.words / Math.max(1, stats.words)) * 100)} % of words`]);
+    // with several speakers: how much each one said (speakers are told apart by their label)
+    const named = stats.speakers.filter((s) => s.label);
+    if (named.length > 1) {
+      rows.push(["Speakers", String(named.length)]);
+      for (const s of named) {
+        const share = Math.round((s.words / Math.max(1, stats.words)) * 100);
+        rows.push([s.label, `${share} % of words, ${plural(s.sentences, "sentence", "sentences")}, ${plural(s.questions, "question", "questions")}`]);
+      }
+    }
     return el("dl", { className: "figures" }, rows.map(([k, v]) =>
       el("div", {}, el("dt", {}, k), v == null ? el("dd", { className: "na" }, "Too short to measure") : el("dd", {}, v))));
   }
@@ -110,7 +115,7 @@ const Report = (() => {
     const out = [`# ${a ? a.title : "Lecture in numbers"}`, ""];
     out.push(`- Duration: ${s.duration}`, `- Sentences: ${s.sentences}`, `- Words: ${s.words}`);
     if (s.words_per_minute) out.push(`- Speaking pace: ${s.words_per_minute} words/min`);
-    for (const sp of s.speakers) out.push(`- ${sp.label || "Microphone " + sp.speaker}: ${plural(sp.sentences, "sentence", "sentences")}, ${plural(sp.questions, "question", "questions")}`);
+    for (const sp of s.speakers.filter((x) => x.label)) out.push(`- ${sp.label}: ${plural(sp.sentences, "sentence", "sentences")}, ${plural(sp.questions, "question", "questions")}`);
     if (!a) return out.join("\n") + "\n";
     out.push("", "## Summary", "", a.summary);
     const list = (title, items, fmt) => { if (items.length) out.push("", `## ${title}`, "", ...items.map(fmt)); };
