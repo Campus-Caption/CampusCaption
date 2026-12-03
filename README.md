@@ -50,6 +50,14 @@ Phones must be able to reach this computer (same Wi-Fi, and no client isolation 
 link is wrong, for example in Docker or behind a reverse proxy, set `PUBLIC_URL`. **Clear screen** and **End session**
 remove the text from the phones as well.
 
+## Several microphones
+
+Under **Microphones** in the console, **Add a microphone** adds up to `STT_MAX_MICS` (default 4), for example a
+clip-on microphone for the lecturer plus microphones in the room. Each one is captioned on its own. Give a
+microphone a name (e.g. "Lecturer") and its captions show that name; an unnamed one shows as "Mic 2", "Mic 3" ….
+When one microphone also picks up what another one captioned a moment ago, the copy is dropped. Turn off **Noise
+suppression and automatic volume** for a clip-on microphone: the browser's clean-up is meant for distant voices.
+
 ## Lecture server with an NVIDIA GPU
 
 Captions appear sooner when the model runs on a GPU: a live preview re-reads the sentence spoken so far, which takes

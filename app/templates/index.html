@@ -90,28 +90,26 @@
       <section class="block" id="mics" aria-labelledby="mics-h">
         <div class="block-head">
           <h2 id="mics-h">Microphones</h2>
-          <p class="hint">With two microphones, each one is captioned on its own and labelled on screen.</p>
+          <p class="hint">With several microphones, each one is captioned on its own and labelled on screen.
+            Give a microphone a name (e.g. Lecturer) to show that name next to its captions.</p>
         </div>
 
-        <div class="strip s1" id="mic-row-1">
-          <span class="ch" aria-hidden="true">1</span>
-          <label class="sel"><span class="sr-only">Microphone 1 device</span><select id="mic-1"></select></label>
-          <label class="name"><span class="sr-only">Microphone 1 label</span><input id="label-1" type="text" maxlength="24" value="Lecturer" /></label>
-          <div class="meter" role="img" aria-label="Microphone 1 level"><i id="meter-1"></i></div>
-          <span class="strip-end" aria-hidden="true"></span>
-        </div>
+        <div id="mic-list"></div>
+        <template id="mic-row-tpl">
+          <div class="strip">
+            <span class="ch" aria-hidden="true"></span>
+            <label class="sel"><span class="sr-only">device</span><select class="mic-dev"></select></label>
+            <label class="name"><span class="sr-only">label</span><input class="mic-label" type="text" maxlength="24" /></label>
+            <div class="meter" role="img"><i></i></div>
+            <button type="button" class="strip-end x mic-remove">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+            <label class="clean"><input class="mic-clean" type="checkbox" checked />
+              <span>Noise suppression and automatic volume <span class="hint">(turn off for a clip-on microphone)</span></span></label>
+          </div>
+        </template>
 
-        <div class="strip s2" id="mic-row-2" hidden>
-          <span class="ch" aria-hidden="true">2</span>
-          <label class="sel"><span class="sr-only">Microphone 2 device</span><select id="mic-2"></select></label>
-          <label class="name"><span class="sr-only">Microphone 2 label</span><input id="label-2" type="text" maxlength="24" value="Audience" /></label>
-          <div class="meter" role="img" aria-label="Microphone 2 level"><i id="meter-2"></i></div>
-          <button id="remove-mic" type="button" class="strip-end x" aria-label="Remove microphone 2">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-          </button>
-        </div>
-
-        <button id="add-mic" type="button" class="add">Add a second microphone</button>
+        <button id="add-mic" type="button" class="add">Add a microphone</button>
         <p class="hint warn" id="mic-hint"></p>
       </section>
 

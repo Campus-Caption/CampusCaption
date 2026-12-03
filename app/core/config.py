@@ -3,7 +3,10 @@ import socket
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.stt.types import MAX_MICS_LIMIT
 
 _ANY_ADDRESS = ("0.0.0.0", "::")
 
@@ -59,6 +62,7 @@ class Settings(BaseSettings):
     stt_endpoint_ms: int = 480                 # silence that ends a sentence (ms); longer = fewer mid-sentence cuts
     stt_preload: bool = True                   # load the default local model at startup
     stt_max_sessions: int = 4                  # simultaneously open caption sessions
+    stt_max_mics: int = Field(4, ge=1, le=MAX_MICS_LIMIT)  # microphones one session can use at the same time
     stt_session_retention_hours: int = 12      # how long a finished session stays readable
     anthropic_api_key: str = ""                # enables the optional Claude clean-up of captions
     claude_model: str = "claude-haiku-5-5"

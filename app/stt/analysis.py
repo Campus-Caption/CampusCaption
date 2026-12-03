@@ -67,8 +67,9 @@ class LectureAnalysis(BaseModel):
 
 
 SYSTEM = """You help university lecturers reflect on a lecture they just gave. You receive the automatic live \
-captions of the lecture: each line has a time stamp (m:ss since the start) and, when two microphones were used, \
-the speaker (for example the lecturer and the audience).
+captions of the lecture: each line has a time stamp (m:ss since the start) and, when several speakers are told \
+apart, the speaker: the name of a microphone (for example the lecturer and the audience) or "Mic N" for an \
+unnamed one.
 
 Analyse the lecture from the students' point of view and give the lecturer feedback they can act on. Be \
 specific: refer to time stamps and quote the transcript briefly. Be honest about weak spots, but fair; do not \
@@ -90,8 +91,9 @@ def _clock(seconds: float) -> str:
     return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
 
 
-def lecture_stats(items: list[dict], labels: list[str] | None) -> dict:
-    """Duration, words, speaking pace and per-speaker counts from the transcript items."""
+def lecture_stats(items: list[dict]) -> dict:
+    """Duration, words, speaking pace and per-speaker counts from the transcript items. Speakers are told apart
+    by each item's `label` (empty when only one speaker was captioned), in order of first appearance."""
     if not items:
         return {"duration": "0:00", "duration_seconds": 0, "sentences": 0, "words": 0,
                 "words_per_minute": None, "speakers": []}
@@ -99,11 +101,11 @@ def lecture_stats(items: list[dict], labels: list[str] | None) -> dict:
     words = sum(len(i["text"].split()) for i in items)
     speaking = sum(max(0.0, i["end"] - i["start"]) for i in items)
     speakers = []
-    for n in sorted({i.get("speaker", 1) for i in items}):
-        mine = [i for i in items if i.get("speaker", 1) == n]
+    for n, label in enumerate(dict.fromkeys(i.get("label", "") for i in items), 1):
+        mine = [i for i in items if i.get("label", "") == label]
         speakers.append({
             "speaker": n,
-            "label": labels[n - 1] if labels else "",
+            "label": label,
             "sentences": len(mine),
             "words": sum(len(i["text"].split()) for i in mine),
             "questions": sum(i["text"].rstrip().endswith("?") for i in mine),
@@ -119,11 +121,11 @@ def lecture_stats(items: list[dict], labels: list[str] | None) -> dict:
     }
 
 
-def transcript_for_model(items: list[dict], labels: list[str] | None) -> str:
+def transcript_for_model(items: list[dict]) -> str:
     t0 = items[0]["start"] if items else 0.0
     lines = []
     for i in items:
-        who = f" {labels[i.get('speaker', 1) - 1]}:" if labels else ""
+        who = f" {i['label']}:" if i.get("label") else ""
         # captions are spoken words; keep them from closing the data tag
         text = re.sub(r"</?transcript>", "", i["text"])
         lines.append(f"[{_clock(i['start'] - t0)}]{who} {text}")
@@ -145,13 +147,14 @@ class LectureAnalyzer:
     def model(self) -> str:
         return self._model
 
-    async def analyse(self, items: list[dict], labels: list[str] | None, stats: dict) -> LectureAnalysis:
+    async def analyse(self, items: list[dict], stats: dict) -> LectureAnalysis:
         if stats["words"] < MIN_WORDS:
             raise AnalysisUnavailable("Too little was captioned to analyse.")
         header = [f"Duration: {stats['duration']}", f"Sentences: {stats['sentences']}", f"Words: {stats['words']}"]
+        labels = [sp["label"] for sp in stats["speakers"] if sp["label"]]
         if labels:
-            header.append("Speakers: " + ", ".join(f"microphone {n} = {label}" for n, label in enumerate(labels, 1)))
-        content = "\n".join(header) + "\n\n<transcript>\n" + transcript_for_model(items, labels) + "\n</transcript>"
+            header.append("Speakers: " + ", ".join(labels))
+        content = "\n".join(header) + "\n\n<transcript>\n" + transcript_for_model(items) + "\n</transcript>"
         try:
             response = await self._client.beta.messages.parse(
                 model=self._model,

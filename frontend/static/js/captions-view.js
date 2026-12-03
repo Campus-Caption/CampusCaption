@@ -42,12 +42,12 @@ const CaptionFeed = (() => {
       this.maxHistory = maxHistory;
       this.keepOlder = keepOlder;
       this.follow = true; // false = the reader scrolled up; new text must not yank them back down
-      this.labels = ["Lecturer", "Audience"];
+      this.labels = []; // microphone names; an unnamed microphone is shown as "Mic N"
       this.multi = false; // labels are shown only once a second microphone is in use
     }
     setSpeakers(settings) {
       if (!settings) return;
-      if (Array.isArray(settings.speakers)) this.labels = settings.speakers;
+      if (Array.isArray(settings.mic_labels)) this.labels = settings.mic_labels;
       this.multi = !!settings.multi_mic;
       for (const s of this.sentences.values()) this._paint(s);
     }
@@ -92,6 +92,7 @@ const CaptionFeed = (() => {
       el.textContent = "";
       el.classList.toggle("live", !!s.live);
       el.dataset.speaker = String(s.speaker);
+      el.dataset.color = String(((s.speaker - 1) % 8) + 1); // 8 speaker colours, then they repeat
       if (this.multi) {
         // Colour alone is not accessible: the speaker name is always written out as text.
         const tag = document.createElement("span");

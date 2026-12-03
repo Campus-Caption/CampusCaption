@@ -179,8 +179,7 @@ async def analyse_session(ai: bool = True, s: CaptionSession = Depends(owned_ses
     items = s.transcript()
     if not items:
         raise _http(422, "empty", "Nothing was captioned in this session.")
-    labels = list(s.settings.speakers) if s.multi_mic else None
-    stats = lecture_stats(items, labels)
+    stats = lecture_stats(items)
     result = {"stats": stats, "analysis": None, "reason": "", "model": ""}
     if not ai:
         result["reason"] = "AI analysis was switched off."
@@ -188,7 +187,7 @@ async def analyse_session(ai: bool = True, s: CaptionSession = Depends(owned_ses
         result["reason"] = "AI analysis needs ANTHROPIC_API_KEY in .env."
     else:
         try:
-            analysis = await manager.analyzer.analyse(items, labels, stats)
+            analysis = await manager.analyzer.analyse(items, stats)
             result.update(analysis=analysis.model_dump(), model=manager.analyzer.model)
         except AnalysisUnavailable as exc:
             result["reason"] = str(exc)
@@ -208,8 +207,8 @@ async def ws_ingest(ws: WebSocket, session_id: str, mic: int = 1):
     """Browser microphone -> server: binary frames of 16 kHz mono PCM16 little-endian, plus JSON control
     messages ({"type":"start"} / {"type":"stop"} / {"type":"ping"}).
 
-    `?mic=1` (default) or `?mic=2`: each microphone connects on its own socket and gets its own recognizer,
-    so a lecturer mic and an audience mic are captioned separately and tagged with their speaker label.
+    `?mic=1` (default) up to `?mic=STT_MAX_MICS`: each microphone connects on its own socket and gets its own
+    recognizer, so e.g. a lecturer mic and audience mics are captioned separately and tagged with their label.
 
     If a lecturer secret is configured, the first message must be {"type":"auth","secret":"..."} (sent in the
     body rather than the URL so it never shows up in access logs); otherwise the socket is closed with 4401."""

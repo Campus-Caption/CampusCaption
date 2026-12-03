@@ -25,7 +25,6 @@ log = logging.getLogger("campuscaption.stt")
 
 MAX_PENDING_SECONDS = 10      # audio buffered while the recognizer is still starting
 MAX_HISTORY = 3000
-MAX_MICS = 2                  # e.g. lecturer lav mic + audience mic
 CROSSTALK_WINDOW_S = 6.0      # a sentence repeated by the other mic within this window is a duplicate
 CROSSTALK_SIMILARITY = 0.8
 SNAPSHOT_HISTORY = 20         # sentences a projector / reconnecting viewer gets; phones can ask for all of them
@@ -116,6 +115,9 @@ class Channel:
         self.dropped_samples = 0
         self.ids: dict[tuple[int, int], int] = {}  # (recognizer generation, local utterance) -> caption id
         self.generation = 0
+        # recognizer generation -> session time (s) of its first audio sample. A recognizer counts time in samples,
+        # so start + sample position is when a sentence was really spoken, whatever the decode delay.
+        self.offsets: dict[int, float] = {}
 
     def drop_pending(self) -> None:
         self.pending.clear()
@@ -131,7 +133,7 @@ class CaptionSession:
         self.created = time.time()
         self.touched = time.time()
         self.t0 = time.monotonic()
-        self.channels: dict[int, Channel] = {n: Channel(n) for n in range(1, MAX_MICS + 1)}
+        self.channels: dict[int, Channel] = {n: Channel(n) for n in range(1, manager.cfg.stt_max_mics + 1)}
         self.mics_used: set[int] = set()  # once a second mic was used, captions show who is speaking
         self.history: deque[Utterance] = deque(maxlen=MAX_HISTORY)
         self.live: dict[int, dict] = {}  # channel -> current partial
@@ -171,7 +173,10 @@ class CaptionSession:
     def public_settings(self) -> dict:
         s = self.settings
         return {"local_model": s.local_model, "language": s.language, "polish": s.polish,
-                "speakers": list(s.speakers), "multi_mic": self.multi_mic}
+                "mic_labels": list(s.mic_labels), "multi_mic": self.multi_mic}
+
+    def label_for(self, mic: int) -> str:
+        return self.settings.mic_label(mic) or f"Mic {mic}"
 
     def snapshot(self, full: bool = False) -> dict:
         history = list(self.history) if full else list(self.history)[-SNAPSHOT_HISTORY:]
@@ -224,6 +229,8 @@ class CaptionSession:
             if ch.rec is not None:
                 return
             ch.rec = await self._start_new(ch, "Starting speech recognition…")
+            # the audio buffered while the model was starting is fed first: it was spoken before now
+            ch.offsets[ch.generation] = time.monotonic() - self.t0 - ch.pending_n / SAMPLE_RATE
             if mic not in self.mics_used:
                 self.mics_used.add(mic)
                 if self.multi_mic:
@@ -269,6 +276,7 @@ class CaptionSession:
                 raise
             for ch in running:
                 previous, ch.rec = ch.rec, fresh[ch.number]
+                ch.offsets[ch.generation] = time.monotonic() - self.t0 - ch.pending_n / SAMPLE_RATE
                 await self._drain_pending(ch)
                 try:
                     await previous.stop(True)
@@ -378,11 +386,16 @@ class CaptionSession:
             if self.live.get(speaker, {}).get("utterance") == gid:
                 self.live.pop(speaker, None)
             text = ev["text"]
-            end = time.monotonic() - self.t0
+            offset = ch.offsets.get(gen)
+            if offset is None:  # no start time known (should not happen): fall back to "just now"
+                end = time.monotonic() - self.t0
+                start = end - max(0.0, ev["end"] - ev["start"])
+            else:
+                start, end = offset + ev["start"], offset + ev["end"]
             if not text or (self.multi_mic and self._is_crosstalk(ch, text, end)):
                 self.broadcast({"type": "final", "utterance": gid, "text": ""})
                 return
-            u = Utterance(gid, max(0.0, end - max(0.0, ev["end"] - ev["start"])), end, text, text,
+            u = Utterance(gid, max(0.0, start), max(0.0, end), text, text,
                           model=self.settings.local_model, speaker=speaker)
             self.history.append(u)
             self.broadcast({"type": "final", **u.public(), "latency": ev.get("latency", 0.0)})
@@ -407,8 +420,10 @@ class CaptionSession:
         self.broadcast({"type": "clear"})
 
     def transcript(self) -> list[dict]:
-        labels = self.settings.speakers if self.multi_mic else None
-        return [{**u.public(), "label": labels[u.speaker - 1] if labels else ""} for u in self.history]
+        """Every sentence in the order it was spoken (several mics finish their sentences out of order), with the
+        speaker's name in `label` once more than one microphone was used."""
+        items = sorted(self.history, key=lambda u: u.start)
+        return [{**u.public(), "label": self.label_for(u.speaker) if self.multi_mic else ""} for u in items]
 
     def stats(self, mic: int = 1) -> dict:
         ch = self.channels[mic]
@@ -477,6 +492,7 @@ class SessionManager:
                          "reason": "" if self.analyzer else "ANTHROPIC_API_KEY is missing",
                          "privacy": "When the session ends, the transcript (text only) is sent to Anthropic once."},
             "defaults": self.default_settings().model_dump(),
+            "max_mics": c.stt_max_mics,
         }
 
     # ------------------------------------------------------------------ sessions
