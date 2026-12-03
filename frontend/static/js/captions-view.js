@@ -42,13 +42,19 @@ const CaptionFeed = (() => {
       this.maxHistory = maxHistory;
       this.keepOlder = keepOlder;
       this.follow = true; // false = the reader scrolled up; new text must not yank them back down
-      this.labels = []; // microphone names; an unnamed microphone is shown as "Mic N"
-      this.multi = false; // labels are shown only once a second microphone is in use
+      this.names = new Map(); // voice id -> name ("Lecturer", "Speaker 2", ...)
+      this.show = false; // speaker tags appear once more than one voice (or microphone) was heard
     }
     setSpeakers(settings) {
       if (!settings) return;
-      if (Array.isArray(settings.mic_labels)) this.labels = settings.mic_labels;
-      this.multi = !!settings.multi_mic;
+      this.setVoices(settings.voices, settings.show_speakers ?? settings.multi_mic);
+    }
+    setVoices(voices, show, merged = null) {
+      if (Array.isArray(voices)) this.names = new Map(voices.map((v) => [v.id, v.name]));
+      if (show !== undefined) this.show = !!show;
+      for (const [from, to] of Object.entries(merged || {})) {
+        for (const s of this.sentences.values()) if (s.speaker === Number(from)) s.speaker = to;
+      }
       for (const s of this.sentences.values()) this._paint(s);
     }
     reset(history = [], live = null) {
@@ -76,7 +82,7 @@ const CaptionFeed = (() => {
         const p = document.createElement("p");
         p.className = "cap-line";
         this.el.appendChild(p);
-        s = { el: p, speaker: speaker || 1 };
+        s = { el: p, speaker: speaker || 0 };
         this.sentences.set(id, s);
         while (this.el.children.length > this.maxHistory) {
           const first = this.el.firstChild;
@@ -92,12 +98,13 @@ const CaptionFeed = (() => {
       el.textContent = "";
       el.classList.toggle("live", !!s.live);
       el.dataset.speaker = String(s.speaker);
-      el.dataset.color = String(((s.speaker - 1) % 8) + 1); // 8 speaker colours, then they repeat
-      if (this.multi) {
+      if (s.speaker > 0) el.dataset.color = String(((s.speaker - 1) % 8) + 1); // 8 speaker colours, then repeat
+      else delete el.dataset.color;
+      if (this.show && s.speaker > 0) { // 0 = a sentence still being spoken by someone not recognised yet
         // Colour alone is not accessible: the speaker name is always written out as text.
         const tag = document.createElement("span");
         tag.className = "cap-speaker";
-        tag.textContent = `[${this.labels[s.speaker - 1] || "Mic " + s.speaker}]`;
+        tag.textContent = `[${this.names.get(s.speaker) || "Speaker " + s.speaker}]`;
         el.append(tag, " ");
       }
       if (s.live) {
@@ -129,6 +136,7 @@ const CaptionFeed = (() => {
       switch (ev.type) {
         case "snapshot": this.setSpeakers(ev.settings); this.snapshot(ev); return true;
         case "settings": this.setSpeakers(ev.settings); return false;
+        case "voices": this.setVoices(ev.voices, ev.show_speakers, ev.merged); return false;
         case "partial": this.partial(ev.utterance, ev.committed, ev.tentative, ev.speaker); return true;
         case "final": this.final(ev.utterance, ev.text, ev.speaker); return true;
         case "revise": this.revise(ev.utterance, ev.text); return true;

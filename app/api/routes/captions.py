@@ -11,7 +11,8 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import ValidationError
 
 from app.core.config import get_settings, url_is_loopback
-from app.models.schemas import CaptionSession as CaptionSessionOut, SessionCreate, SettingsPatch
+from app.models.schemas import (CaptionSession as CaptionSessionOut, SessionCreate, SettingsPatch, VoiceMerge,
+                                VoiceRename)
 from app.stt import export
 from app.stt.analysis import AnalysisUnavailable, lecture_stats
 from app.stt.manager import CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
@@ -161,6 +162,31 @@ async def patch_settings(patch: SettingsPatch, request: Request, s: CaptionSessi
 def clear(s: CaptionSession = Depends(owned_session)):
     s.clear()
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------- detected speakers
+@router.patch("/session/{session_id}/voices/{voice_id}")
+def rename_voice(voice_id: int, body: VoiceRename, s: CaptionSession = Depends(owned_session)):
+    """Give a detected speaker a name ("Speaker 2" -> "Anna"); shown everywhere at once, also on past lines."""
+    try:
+        s.rename_voice(voice_id, body.name)
+    except KeyError:
+        raise _http(404, "no_voice", "No such speaker.")
+    except ValueError as exc:
+        raise _http(409, "mic_voice", str(exc))
+    return {"voices": s.voices.public()}
+
+
+@router.post("/session/{session_id}/voices/{voice_id}/merge")
+def merge_voice(voice_id: int, body: VoiceMerge, s: CaptionSession = Depends(owned_session)):
+    """Speaker detection split one person into two voices: fold `voice_id` into `into`."""
+    try:
+        s.merge_voices(voice_id, body.into)
+    except KeyError:
+        raise _http(404, "no_voice", "No such speaker.")
+    except ValueError as exc:
+        raise _http(409, "mic_voice", str(exc))
+    return {"voices": s.voices.public()}
 
 
 @router.delete("/session/{session_id}")

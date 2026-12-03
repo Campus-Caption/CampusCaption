@@ -54,9 +54,31 @@ remove the text from the phones as well.
 
 Under **Microphones** in the console, **Add a microphone** adds up to `STT_MAX_MICS` (default 4), for example a
 clip-on microphone for the lecturer plus microphones in the room. Each one is captioned on its own. Give a
-microphone a name (e.g. "Lecturer") and its captions show that name; an unnamed one shows as "Mic 2", "Mic 3" ….
+microphone a name (e.g. "Lecturer") and its captions show that name; on an unnamed one the speakers are detected by
+their voices (see below), or it shows as "Mic 2", "Mic 3" … when speaker detection is off.
 When one microphone also picks up what another one captioned a moment ago, the copy is dropped. Turn off **Noise
 suppression and automatic volume** for a clip-on microphone: the browser's clean-up is meant for distant voices.
+
+## Who is speaking (speaker detection)
+
+On a microphone **without a name**, the captions say who is talking: "Speaker 1", "Speaker 2", … So one room
+microphone is enough to tell the lecturer and the students asking questions apart. A microphone **with a name**
+(e.g. "Lecturer") always shows that name, and its voice is recognised on the other microphones too.
+
+- **How:** every caption sentence gets a voiceprint from a small speaker model (3D-Speaker CAM++, ~30 MB,
+  downloaded once, ~0.1 s per sentence on a CPU), which is compared with the voices heard so far in the session.
+- **Correct it live:** under **Microphones → Speakers** the lecturer can give a speaker a name ("Speaker 2" → "Anna")
+  or merge two entries that are the same person. The change applies to everything already captioned, on every
+  screen, in the transcript and in the lecture analysis.
+- **Limits:** a sentence gets one speaker, so two people talking without a pause between them share a label. Very
+  short replies ("Ja.", "Okay.") are given to the closest voice instead of starting a new one. A live line shows
+  its speaker once about 1.5 s of it has been heard.
+- **Tuning:** `STT_SPEAKER_THRESHOLD` (default 0.45). Check it on a test recording with
+  `python scripts/diarize_smoke.py recording.wav`, which prints the speaker of every sentence.
+- **Privacy:** voiceprints are biometric data. They exist only in the server's memory, are never written to disk,
+  logged or sent to viewers, and are deleted with the session (`tests/test_no_audio_on_disk.py` also checks this
+  with speaker detection on). Lecturers can switch detection off in the console, admins with `STT_DIARIZATION=false`.
+  Clear its use with your data protection officer, as with the lecture analysis.
 
 ## Lecture server with an NVIDIA GPU
 
@@ -83,10 +105,11 @@ show) and **sentence done** (pause until the finished sentence shows). The knobs
 
 - `main.py` - run locally
 - `app/api/routes/captions.py` - REST + WebSocket API
-- `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), optional Claude cleanup, session manager
+- `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), speaker detection (`diarizer.py`), optional Claude cleanup, session manager
 - `app/templates/`, `frontend/static/` - console (`/`), overlay (`/overlay`) and the students' phone view (`/watch`, `/j/<code>`)
 - `scripts/stt_smoke.py` - run a WAV through a real local model and report speed
 - `scripts/check_gpu.py` - can the models use the NVIDIA GPU, and how fast is it
+- `scripts/diarize_smoke.py` - which speaker said each sentence of a WAV (to tune speaker detection)
 - `tests/` - `pip install -r requirements-dev.txt && pytest`
 
 ## How we work

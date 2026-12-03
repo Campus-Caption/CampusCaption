@@ -151,5 +151,5 @@ def test_live_lines_of_both_mics_are_kept_apart(session):
     s._on_event({"type": "partial", "utterance": 1, "committed": "lecturer", "tentative": "talks"}, s.channel(1), 1)
     s._on_event({"type": "partial", "utterance": 1, "committed": "student", "tentative": "asks"}, s.channel(2), 1)
     live = s.snapshot()["live"]
-    assert {lv["speaker"] for lv in live} == {1, 2}
+    assert {lv["mic"] for lv in live} == {1, 2}
     assert "lecturer talks" in s.latest_text() and "student asks" in s.latest_text()

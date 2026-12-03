@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     stt_preload: bool = True                   # load the default local model at startup
     stt_max_sessions: int = 4                  # simultaneously open caption sessions
     stt_max_mics: int = Field(4, ge=1, le=MAX_MICS_LIMIT)  # microphones one session can use at the same time
+    # Speaker detection on microphones without a name: who said each sentence ("Speaker 1", "Speaker 2", ...).
+    stt_diarization: bool = True
+    stt_speaker_model: str = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"  # sherpa-onnx speaker model
+    stt_speaker_threshold: float = Field(0.45, ge=0.0, le=1.0)  # higher = more readily a new speaker
     stt_session_retention_hours: int = 12      # how long a finished session stays readable
     anthropic_api_key: str = ""                # enables the optional Claude clean-up of captions
     claude_model: str = "claude-haiku-5-5"

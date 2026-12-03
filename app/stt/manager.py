@@ -15,6 +15,7 @@ import numpy as np
 
 from app.core.config import Settings
 from app.stt.audio import pcm16_to_float
+from app.stt.diarizer import SpeakerModel, VoiceRegistry
 from app.stt.models import LOCAL_MODELS, LocalModels
 from app.stt.analysis import LectureAnalyzer
 from app.stt.polish import ClaudePolisher
@@ -66,11 +67,12 @@ class Utterance:
     raw: str
     polished: bool = False
     model: str = ""
-    speaker: int = 1  # microphone number
+    speaker: int = 1  # session-wide voice id (see VoiceRegistry): who said it
+    mic: int = 1      # microphone that captured it
 
     def public(self) -> dict:
         return {"utterance": self.id, "text": self.text, "start": round(self.start, 2), "end": round(self.end, 2),
-                "polished": self.polished, "speaker": self.speaker}
+                "polished": self.polished, "speaker": self.speaker, "mic": self.mic}
 
 
 class Subscriber:
@@ -137,6 +139,8 @@ class CaptionSession:
         self.mics_used: set[int] = set()  # once a second mic was used, captions show who is speaking
         self.history: deque[Utterance] = deque(maxlen=MAX_HISTORY)
         self.live: dict[int, dict] = {}  # channel -> current partial
+        self.voices = VoiceRegistry(threshold=manager.cfg.stt_speaker_threshold)
+        self._provisional: dict[int, int] = {}  # caption id still being spoken -> first guess of its voice
         self.subs: set[Subscriber] = set()
         self.status: dict = {"type": "status", "state": "idle", "message": "", "progress": None}
         self._lock = asyncio.Lock()
@@ -150,6 +154,16 @@ class CaptionSession:
     @property
     def multi_mic(self) -> bool:
         return len(self.mics_used) > 1
+
+    @property
+    def detecting(self) -> bool:
+        """Speaker detection runs: switched on for this session and the voiceprint model is ready."""
+        return self.settings.diarize and self.mgr.speakers.ready
+
+    @property
+    def show_speakers(self) -> bool:
+        """Captions carry a speaker tag once more than one voice (or microphone) was heard."""
+        return len(self.voices.voices) > 1
 
     def channel(self, n: int) -> Channel:
         return self.channels[n]
@@ -173,10 +187,36 @@ class CaptionSession:
     def public_settings(self) -> dict:
         s = self.settings
         return {"local_model": s.local_model, "language": s.language, "polish": s.polish,
-                "mic_labels": list(s.mic_labels), "multi_mic": self.multi_mic}
+                "mic_labels": list(s.mic_labels), "multi_mic": self.multi_mic, "diarize": s.diarize,
+                "voices": self.voices.public(), "show_speakers": self.show_speakers}
 
     def label_for(self, mic: int) -> str:
         return self.settings.mic_label(mic) or f"Mic {mic}"
+
+    def speaker_name(self, vid: int) -> str:
+        v = self.voices.voices.get(self.voices.resolve(vid))
+        return v.display() if v else ""
+
+    def _broadcast_voices(self, merged: dict[int, int] | None = None) -> None:
+        ev = {"type": "voices", "voices": self.voices.public(), "show_speakers": self.show_speakers}
+        if merged:
+            ev["merged"] = {str(k): v for k, v in merged.items()}
+        self.broadcast(ev)
+
+    def _sync_mic_voices(self) -> None:
+        """Microphone names changed: rename their voices; a mic that lost its name is matched by voice again."""
+        before = self.voices.names()
+        for mic in self.channels:
+            vid = self.voices.mic_voice(mic)
+            if vid is None:
+                continue
+            name = self.settings.mic_label(mic)
+            if name:
+                self.voices.voices[vid].name = name
+            elif self.settings.diarize:
+                self.voices.release_mic(mic)
+        if self.voices.names() != before:
+            self._broadcast_voices()
 
     def snapshot(self, full: bool = False) -> dict:
         history = list(self.history) if full else list(self.history)[-SNAPSHOT_HISTORY:]
@@ -258,6 +298,7 @@ class CaptionSession:
         async with self._lock:
             old = self.settings
             self.settings = new
+            self._sync_mic_voices()
             self.broadcast({"type": "settings", "settings": self.public_settings()})
             changed = (old.local_model, old.language) != (new.local_model, new.language)
             running = [c for c in self.channels.values() if c.rec is not None]
@@ -332,9 +373,15 @@ class CaptionSession:
         async def preview(audio: np.ndarray) -> str:
             return await self.mgr.models.transcribe(key, audio, lang, kind="partial", lane=lane)
 
+        async def embed(audio: np.ndarray):
+            # voiceprints only while detection is on for this session (it can be switched off any time)
+            return await self.mgr.speakers.embed(audio) if self.settings.diarize else None
+
         c = self.mgr.cfg
-        return ChunkedRecognizer(emit, transcribe, preview=preview, partial_interval=c.stt_partial_interval,
-                                 partial_min_s=c.stt_partial_min_s, endpoint_ms=c.stt_endpoint_ms)
+        speakers_possible = self.mgr.speakers.state not in ("off", "error")
+        return ChunkedRecognizer(emit, transcribe, preview=preview, embed=embed if speakers_possible else None,
+                                 partial_interval=c.stt_partial_interval, partial_min_s=c.stt_partial_min_s,
+                                 endpoint_ms=c.stt_endpoint_ms)
 
     # ------------------------------------------------------------------ recogniser events
     def _caption_id(self, ch: Channel, gen: int, local: int) -> int:
@@ -357,7 +404,7 @@ class CaptionSession:
         for u in reversed(self.history):
             if end - u.end > CROSSTALK_WINDOW_S:
                 break
-            if u.speaker == ch.number:
+            if u.mic == ch.number:
                 continue
             other = _letters(u.raw)
             if other and difflib.SequenceMatcher(None, mine, other, autojunk=False).ratio() >= CROSSTALK_SIMILARITY:
@@ -375,16 +422,22 @@ class CaptionSession:
         gid = self._caption_id(ch, gen, ev["utterance"])
         if gid <= self._cleared_upto:
             return  # belongs to a sentence that was cleared from the screen
-        speaker = ch.number
+        mic = ch.number
         if t == "partial":
-            lv = {"type": "partial", "utterance": gid, "speaker": speaker,
+            emb = ev.get("embedding")
+            if emb is not None and self.detecting and not self.settings.mic_label(mic):
+                self._provisional[gid] = self.voices.identify(emb, mic)
+            # a named mic (or detection off): that mic's voice; otherwise only a voiceprint match, else 0 = no tag yet
+            vid = self._provisional.get(gid) or self.voices.identify(None, mic)
+            lv = {"type": "partial", "utterance": gid, "speaker": vid, "mic": mic,
                   "committed": ev["committed"], "tentative": ev["tentative"]}
-            self.live[speaker] = lv
+            self.live[mic] = lv
             self.broadcast(lv)
             return
         if t == "final":
-            if self.live.get(speaker, {}).get("utterance") == gid:
-                self.live.pop(speaker, None)
+            self._provisional.pop(gid, None)
+            if self.live.get(mic, {}).get("utterance") == gid:
+                self.live.pop(mic, None)
             text = ev["text"]
             offset = ch.offsets.get(gen)
             if offset is None:  # no start time known (should not happen): fall back to "just now"
@@ -395,12 +448,57 @@ class CaptionSession:
             if not text or (self.multi_mic and self._is_crosstalk(ch, text, end)):
                 self.broadcast({"type": "final", "utterance": gid, "text": ""})
                 return
+            vid = self._voice_of(ev, mic, end - start)
             u = Utterance(gid, max(0.0, start), max(0.0, end), text, text,
-                          model=self.settings.local_model, speaker=speaker)
+                          model=self.settings.local_model, speaker=vid, mic=mic)
             self.history.append(u)
             self.broadcast({"type": "final", **u.public(), "latency": ev.get("latency", 0.0)})
             if self.settings.polish and self.mgr.polisher is not None:
                 asyncio.ensure_future(self._polish(u))
+
+    def _voice_of(self, ev: dict, mic: int, seconds: float) -> int:
+        """Who said this finished sentence. A named microphone is always its own voice; otherwise the voiceprint
+        decides (when speaker detection runs), else the microphone stands for the speaker."""
+        before = self.voices.names()
+        emb, speech = ev.get("embedding"), ev.get("speech_s", seconds)
+        name = self.settings.mic_label(mic)
+        if name or not self.detecting:
+            vid = self.voices.assign_mic(mic, name, emb, speech)
+        else:
+            vid = self.voices.assign(emb, speech, mic)
+        if self.voices.names() != before:
+            self._broadcast_voices()  # before the sentence itself, so viewers already know the new name
+        return vid
+
+    # ------------------------------------------------------------------ lecturer corrections of speakers
+    def rename_voice(self, vid: int, name: str) -> None:
+        v = self.voices.voices.get(self.voices.resolve(vid))
+        if v is None:
+            raise KeyError(vid)
+        if not v.number:
+            raise ValueError("This is a microphone's voice: rename the microphone instead.")
+        self.voices.rename(v.id, name)
+        self._broadcast_voices()
+
+    def merge_voices(self, src: int, dst: int) -> None:
+        """The lecturer says two detected voices are one person: relabel everything `src` said as `dst`."""
+        src, dst = self.voices.resolve(src), self.voices.resolve(dst)
+        a, b = self.voices.voices.get(src), self.voices.voices.get(dst)
+        if a is None or b is None:
+            raise KeyError(src if a is None else dst)
+        if src == dst:
+            return
+        if not a.number:
+            raise ValueError("A microphone's voice cannot be merged into another one.")
+        self.voices.merge(src, dst)
+        for u in self.history:
+            if u.speaker == src:
+                u.speaker = dst
+        for lv in self.live.values():
+            if lv.get("speaker") == src:
+                lv["speaker"] = dst
+        self._provisional = {k: (dst if v == src else v) for k, v in self._provisional.items()}
+        self._broadcast_voices(merged={src: dst})
 
     async def _polish(self, u: Utterance) -> None:
         polisher = self.mgr.polisher
@@ -421,9 +519,10 @@ class CaptionSession:
 
     def transcript(self) -> list[dict]:
         """Every sentence in the order it was spoken (several mics finish their sentences out of order), with the
-        speaker's name in `label` once more than one microphone was used."""
+        speaker's name in `label` once more than one voice or microphone was heard."""
         items = sorted(self.history, key=lambda u: u.start)
-        return [{**u.public(), "label": self.label_for(u.speaker) if self.multi_mic else ""} for u in items]
+        show = self.show_speakers
+        return [{**u.public(), "label": self.speaker_name(u.speaker) if show else ""} for u in items]
 
     def stats(self, mic: int = 1) -> dict:
         ch = self.channels[mic]
@@ -439,6 +538,7 @@ class SessionManager:
         self.polisher = ClaudePolisher(cfg.anthropic_api_key, cfg.claude_model) if cfg.anthropic_api_key else None
         self.analyzer = (LectureAnalyzer(cfg.anthropic_api_key, cfg.claude_analysis_model)
                          if cfg.anthropic_api_key else None)
+        self.speakers = SpeakerModel(cfg)
         self._janitor: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ setup / teardown
@@ -446,6 +546,7 @@ class SessionManager:
         self._janitor = asyncio.create_task(self._sweep())
         if self.cfg.stt_preload:
             self.models.warm(self.cfg.stt_local_model)
+        self.speakers.warm()
 
     async def close(self) -> None:
         if self._janitor:
@@ -453,6 +554,7 @@ class SessionManager:
         for s in list(self.sessions.values()):
             await s.end(flush=False)
         self.models.shutdown()
+        self.speakers.shutdown()
         if self.polisher:
             await self.polisher.aclose()
         if self.analyzer:
@@ -493,6 +595,8 @@ class SessionManager:
                          "privacy": "When the session ends, the transcript (text only) is sent to Anthropic once."},
             "defaults": self.default_settings().model_dump(),
             "max_mics": c.stt_max_mics,
+            "speakers": {**self.speakers.status(),
+                         "privacy": "Voiceprints stay in this computer's memory and are deleted with the session."},
         }
 
     # ------------------------------------------------------------------ sessions
