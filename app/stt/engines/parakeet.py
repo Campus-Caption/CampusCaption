@@ -15,6 +15,7 @@ from typing import Callable
 import httpx
 import numpy as np
 
+from app.stt.device import probe
 from app.stt.types import SAMPLE_RATE
 
 log = logging.getLogger("campuscaption.stt")
@@ -85,26 +86,55 @@ def ensure_model(model_dir: Path, progress: Progress | None = None, url: str = A
 
 
 class ParakeetEngine:
-    label = "Parakeet TDT 0.6B v3"
+    def __init__(self, folder: Path, threads: int, provider: str = "cpu", strict: bool = False) -> None:
+        """`provider` "cuda" runs on the NVIDIA GPU; if the GPU test inference fails it falls back to the CPU,
+        unless `strict` (STT_DEVICE=cuda), then loading fails with the reason."""
+        self._folder, self._threads = folder, threads
+        self._rec = self._make(provider)
+        if provider == "cuda":
+            try:
+                probe(lambda: self.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), None), "parakeet")
+            except Exception as exc:
+                if strict:
+                    raise RuntimeError(f"GPU failed for Parakeet ({exc})") from exc
+                log.warning("GPU unavailable for Parakeet (%s) - falling back to CPU", exc)
+                provider = "cpu"
+                self._rec = self._make(provider)
+        self.provider = provider
+        # On a GPU, decoding several sentences in one call costs about as much as one (several microphones).
+        self.batching = provider == "cuda"
+        self.label = f"Parakeet TDT 0.6B v3 ({'GPU' if provider == 'cuda' else 'CPU'})"
+        log.info("Loaded %s", self.label)
 
-    def __init__(self, folder: Path, threads: int) -> None:
+    def _make(self, provider: str):
         import sherpa_onnx
 
-        self._rec = sherpa_onnx.OfflineRecognizer.from_transducer(
+        folder = self._folder
+        return sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(folder / "encoder.int8.onnx"),
             decoder=str(folder / "decoder.int8.onnx"),
             joiner=str(folder / "joiner.int8.onnx"),
             tokens=str(folder / "tokens.txt"),
-            num_threads=threads,
+            num_threads=self._threads,
             model_type="nemo_transducer",
-            provider="cpu",
+            provider=provider,
         )
 
-    def transcribe(self, audio: np.ndarray, language: str | None) -> str:
-        # Parakeet detects the language itself; the hint is not used.
+    def _stream(self, audio: np.ndarray):
         if len(audio) < MIN_SAMPLES:
             audio = np.pad(audio, (0, MIN_SAMPLES - len(audio)))
         stream = self._rec.create_stream()
         stream.accept_waveform(SAMPLE_RATE, audio.astype(np.float32, copy=False))
+        return stream
+
+    def transcribe(self, audio: np.ndarray, language: str | None) -> str:
+        # Parakeet detects the language itself; the hint is not used.
+        stream = self._stream(audio)
         self._rec.decode_stream(stream)
         return stream.result.text.strip()
+
+    def transcribe_many(self, audios: list[np.ndarray], language: str | None) -> list[str]:
+        """Several sentences (e.g. one per microphone) in one batched decode."""
+        streams = [self._stream(a) for a in audios]
+        self._rec.decode_streams(streams)
+        return [s.result.text.strip() for s in streams]

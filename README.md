@@ -6,7 +6,7 @@ Speech recognition runs only on local models: audio never leaves this computer.
 | Model | Best for | Needs |
 |---|---|---|
 | NVIDIA Nemotron 3.5 ASR Streaming 0.6B | fastest and lightest | CPU is enough (~475 MB) |
-| Parakeet v3 (default) | fast, 25 European languages | CPU is enough (~465 MB) |
+| Parakeet v3 (default) | fast, 25 European languages | CPU is enough (~465 MB), much faster on an NVIDIA GPU |
 | Whisper large-v3-turbo / small | 99 languages | GPU recommended for turbo |
 | Mistral Voxtral Mini 4B Realtime | best accuracy | NVIDIA GPU (~16 GB), `pip install -r requirements-voxtral.txt`, ~9 GB download from Hugging Face |
 
@@ -50,6 +50,27 @@ Phones must be able to reach this computer (same Wi-Fi, and no client isolation 
 link is wrong, for example in Docker or behind a reverse proxy, set `PUBLIC_URL`. **Clear screen** and **End session**
 remove the text from the phones as well.
 
+## Lecture server with an NVIDIA GPU
+
+Captions appear sooner when the model runs on a GPU: a live preview re-reads the sentence spoken so far, which takes
+a CPU seconds for long sentences but a GPU a few hundredths of a second. With several microphones, the GPU also
+decodes their sentences together in one batch.
+
+1. **Virtual machine:** the GPU must be passed through to the VM (PCIe passthrough or vGPU). Check with `nvidia-smi`
+   inside the VM.
+2. **Parakeet / Nemotron on Linux:** `pip install -r requirements-local.txt -r requirements-gpu.txt`. Whisper uses the
+   GPU without this. With 8 GB of VRAM, Parakeet, Nemotron and Whisper fit; Voxtral (~16 GB) does not.
+3. Run `python scripts/check_gpu.py`: it says whether the GPU is used and times one decode on GPU and CPU.
+4. In `.env` set `ENVIRONMENT=production` (no auto-restart when files change) and keep `STT_DEVICE=auto`, or set
+   `cuda` to refuse to start without the GPU.
+5. **Microphones from other computers need HTTPS:** browsers only allow the microphone on `https://` pages or on
+   `localhost`. If the lecturer console runs on a lecture-hall PC, put the server behind a reverse proxy with a TLS
+   certificate and set `PUBLIC_URL` to that `https://` address.
+
+The console shows how fast captions are under the microphones: **first words** (speech starts until the first words
+show) and **sentence done** (pause until the finished sentence shows). The knobs are `STT_PARTIAL_INTERVAL`,
+`STT_PARTIAL_MIN_S` and `STT_ENDPOINT_MS` in `.env`.
+
 ## Layout
 
 - `main.py` - run locally
@@ -57,6 +78,7 @@ remove the text from the phones as well.
 - `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), optional Claude cleanup, session manager
 - `app/templates/`, `frontend/static/` - console (`/`), overlay (`/overlay`) and the students' phone view (`/watch`, `/j/<code>`)
 - `scripts/stt_smoke.py` - run a WAV through a real local model and report speed
+- `scripts/check_gpu.py` - can the models use the NVIDIA GPU, and how fast is it
 - `tests/` - `pip install -r requirements-dev.txt && pytest`
 
 ## How we work

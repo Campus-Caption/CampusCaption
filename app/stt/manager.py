@@ -316,10 +316,17 @@ class CaptionSession:
         self.mgr.check_engine(s)
         await self.mgr.models.ensure(key)
 
-        async def transcribe(audio: np.ndarray) -> str:
-            return await self.mgr.models.transcribe(key, audio, lang)
+        lane = (self.id, ch.number)  # previews of one microphone replace each other in the model queue
 
-        return ChunkedRecognizer(emit, transcribe)
+        async def transcribe(audio: np.ndarray) -> str:
+            return await self.mgr.models.transcribe(key, audio, lang, kind="final", lane=lane)
+
+        async def preview(audio: np.ndarray) -> str:
+            return await self.mgr.models.transcribe(key, audio, lang, kind="partial", lane=lane)
+
+        c = self.mgr.cfg
+        return ChunkedRecognizer(emit, transcribe, preview=preview, partial_interval=c.stt_partial_interval,
+                                 partial_min_s=c.stt_partial_min_s, endpoint_ms=c.stt_endpoint_ms)
 
     # ------------------------------------------------------------------ recogniser events
     def _caption_id(self, ch: Channel, gen: int, local: int) -> int:
