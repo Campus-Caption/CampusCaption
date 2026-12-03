@@ -19,8 +19,10 @@ function settings() {
     language: $("language").value,
     polish: $("polish").checked,
     mic_labels: activeMics().map((n) => micEl(n, ".mic-label").value.trim()),
+    diarize: $("diarize").checked,
   };
 }
+const detectionOn = () => !!S.info?.speakers?.available && $("diarize").checked;
 
 // ------------------------------------------------------------------ lecturer secret
 // Kept in sessionStorage only (gone when the tab closes), sent as a header on every control request.
@@ -71,6 +73,12 @@ function renderSettings(info) {
   sel.value = models.some((m) => m.id === wanted && m.available) ? wanted : (models.find((m) => m.available)?.id || "");
   $("model-hint").textContent = sel.value ? info.privacy : "No local model installed: pip install -r requirements-local.txt";
   $("language").value = saved.language || d.language;
+  const sp = info.speakers || { available: false, reason: "" };
+  $("diarize").checked = sp.available && (saved.diarize ?? d.diarize ?? true);
+  $("diarize").disabled = !sp.available;
+  $("diarize-hint").textContent = sp.available
+    ? `("Speaker 1", "Speaker 2", …). ${sp.privacy || ""}`
+    : `Not available: ${sp.reason || "speaker model missing"}`;
   $("mic-list").textContent = "";
   S.mics = {};
   const count = Math.max(1, Math.min(maxMics(), saved.micCount || 1));
@@ -158,7 +166,54 @@ async function openShare() {
   $("share-dialog").showModal();
 }
 
+// ------------------------------------------------------------------ detected speakers (rename / merge)
+function renderVoices(voices) {
+  S.voices = voices || [];
+  const detected = S.voices.filter((v) => v.detected);
+  $("voices").hidden = !detected.length;
+  const list = $("voice-list");
+  if (list.contains(document.activeElement)) return; // do not yank a name field away while it is being typed in
+  list.textContent = "";
+  for (const v of S.voices) {
+    const li = document.createElement("li");
+    li.dataset.color = String(((v.id - 1) % 8) + 1);
+    const chip = Object.assign(document.createElement("span"), { className: "chip", ariaHidden: "true" });
+    if (!v.detected) {
+      li.append(chip, Object.assign(document.createElement("span"), { className: "fixed", textContent: `${v.name} (microphone ${v.mic})` }));
+      list.append(li);
+      continue;
+    }
+    const name = Object.assign(document.createElement("input"), { type: "text", maxLength: 24, value: v.name });
+    name.setAttribute("aria-label", `Name of ${v.name}`);
+    name.addEventListener("change", () => voiceAction(`/voices/${v.id}`, "PATCH", { name: name.value.trim() || `Speaker ${v.id}` }));
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+    const others = S.voices.filter((o) => o.id !== v.id);
+    const merge = document.createElement("select");
+    merge.setAttribute("aria-label", `Merge ${v.name} into another speaker`);
+    merge.append(Object.assign(document.createElement("option"), { value: "", textContent: "Same person as…" }));
+    for (const o of others) merge.append(Object.assign(document.createElement("option"), { value: o.id, textContent: o.name }));
+    merge.hidden = !others.length;
+    merge.addEventListener("change", () => {
+      if (merge.value && confirm(`Merge "${v.name}" into "${merge.selectedOptions[0].textContent}"?`)) {
+        voiceAction(`/voices/${v.id}/merge`, "POST", { into: Number(merge.value) });
+      } else merge.value = "";
+    });
+    li.append(chip, name, merge);
+    list.append(li);
+  }
+}
+
+async function voiceAction(path, method, body) {
+  if (!S.sessionId) return;
+  const res = await api(`/api/captions/session/${S.sessionId}${path}`, {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) notice(await errorMessage(res), "error");
+}
+
 function onFeed(ev) {
+  if (ev.type === "snapshot" || ev.type === "settings") renderVoices(ev.settings?.voices);
+  else if (ev.type === "voices") renderVoices(ev.voices);
   if (renderer.apply(ev)) return;
   if (ev.type === "snapshot") setState(ev.status);
   else if (ev.type === "status") setState(ev);
@@ -203,7 +258,6 @@ function addMicRow(n) {
   row.querySelector(".meter").setAttribute("aria-label", `Microphone ${n} level`);
   const label = row.querySelector(".mic-label");
   label.value = (saved.mic_labels || [])[n - 1] || "";
-  label.placeholder = `Name (empty: Mic ${n})`;
   const clean = row.querySelector(".mic-clean");
   clean.checked = (saved.micClean || [])[n - 1] ?? true;
   const remove = row.querySelector(".mic-remove");
@@ -236,6 +290,7 @@ function removeMicRow(n) {
 function updateMicRows() {
   const ns = activeMics();
   for (const n of ns) {
+    micEl(n, ".mic-label").placeholder = detectionOn() ? "Name (empty: detect speakers)" : `Name (empty: Mic ${n})`;
     const btn = micEl(n, ".mic-remove");
     const removable = n > 1 && n === ns.at(-1);
     btn.style.visibility = removable ? "" : "hidden";
@@ -468,7 +523,7 @@ async function endSession() {
     await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
     S.feed?.close(); S.feed = null; S.sessionId = null;
     S.code = S.joinUrl = null; showStudentsButton();
-    renderer.reset(); $("share").hidden = true; $("stats").textContent = "";
+    renderer.reset(); renderVoices([]); $("share").hidden = true; $("stats").textContent = "";
     $("overlay-link").href = "/overlay";
   }
   Report.show(result, transcript);
@@ -500,6 +555,7 @@ async function init() {
 
   $("power").onclick = () => (S.wantOn ? stop() : start());
   for (const id of ["language", "polish", "local-model"]) $(id).addEventListener("change", onSettingsChange);
+  $("diarize").addEventListener("change", () => { updateMicRows(); onSettingsChange(); });
   $("add-mic").onclick = addMic;
 
   $("clear").onclick = async () => { if (S.sessionId) await api(`/api/captions/session/${S.sessionId}/clear`, { method: "POST" }); else renderer.reset(); };

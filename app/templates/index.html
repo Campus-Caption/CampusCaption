@@ -111,6 +111,19 @@
 
         <button id="add-mic" type="button" class="add">Add a microphone</button>
         <p class="hint warn" id="mic-hint"></p>
+
+        <label class="check" id="diarize-row">
+          <input id="diarize" type="checkbox" checked />
+          <span>Detect who is speaking on microphones without a name
+            <span class="hint" id="diarize-hint"></span></span>
+        </label>
+
+        <div class="voices" id="voices" hidden>
+          <h3 id="voices-h">Speakers</h3>
+          <p class="hint">Told apart by their voices. Give a speaker a name, or merge two entries that are the same
+            person; it applies to everything already captioned too.</p>
+          <ul id="voice-list" aria-labelledby="voices-h"></ul>
+        </div>
       </section>
 
       <!-- Recognition -->

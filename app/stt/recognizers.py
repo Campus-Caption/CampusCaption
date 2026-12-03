@@ -8,6 +8,8 @@ finished sentences first. Audio never leaves this computer.
 Events handed to `emit` (plain dicts):
   {"type": "partial", "utterance": n, "committed": str, "tentative": str}
   {"type": "final",   "utterance": n, "text": str, "start": s, "end": s, "latency": s}   (text "" = discard)
+With an `embed` callable (speaker detection), finals also carry "embedding" (voiceprint or None) and "speech_s",
+and one partial per sentence carries the "embedding" of the speech so far (a first guess of who is talking).
   {"type": "error",   "message": str}
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ from typing import Awaitable, Callable
 import numpy as np
 
 from app.stt.agreement import LocalAgreement
+from app.stt.diarizer import normalise
 from app.stt.segmenter import Cut, Dropped, Segmenter, Started
 from app.stt.textfilter import clean
 from app.stt.types import FRAME, SAMPLE_RATE
@@ -30,6 +33,10 @@ log = logging.getLogger("campuscaption.stt")
 
 EmitFn = Callable[[dict], None]
 Transcribe = Callable[[np.ndarray], Awaitable[str]]
+Embed = Callable[[np.ndarray], Awaitable["np.ndarray | None"]]
+SAME_VOICE = 0.6      # sentences waiting together are only decoded as one if their voiceprints are this similar
+VOICE_PROBE_S = 1.5   # speech before a sentence still being spoken gets a first voiceprint
+_LATER = object()     # "compute the voiceprint together with the text"
 
 
 class Recognizer(abc.ABC):
@@ -62,6 +69,7 @@ class ChunkedRecognizer(Recognizer):
         transcribe: Transcribe,
         *,
         preview: Transcribe | None = None,
+        embed: Embed | None = None,
         vad=None,
         partial_interval: float = 0.3,
         partial_min_s: float = 0.4,
@@ -72,10 +80,13 @@ class ChunkedRecognizer(Recognizer):
         """`transcribe` decodes finished sentences, `preview` (default: the same) the live previews.
         `partial_interval`: shortest time between two previews (slow machines automatically take longer);
         `partial_min_s`: speech needed before the first preview; `partial_step_s`: new audio needed for the next;
-        `endpoint_ms`: silence that ends a sentence."""
+        `endpoint_ms`: silence that ends a sentence. `embed`: voiceprint of some audio, for speaker detection."""
         super().__init__(emit)
         self._transcribe = transcribe
         self._preview = preview or transcribe
+        self._embed = embed
+        self._voice_probed = False   # the current sentence already got its first voiceprint
+        self._voice_emb = None       # ... waiting to go out with the next preview
         self._vad = vad or make_vad()
         self._seg = Segmenter(max_utterance_s=max_utterance_s, end_ms=endpoint_ms)
         self._interval, self._partial_min, self._step = partial_interval, partial_min_s, partial_step_s
@@ -146,6 +157,8 @@ class ChunkedRecognizer(Recognizer):
             self._last_partial_dur = 0.0
             self._utt_started_at = time.monotonic()
             self._first_shown = False
+            self._voice_probed = False
+            self._voice_emb = None
         elif isinstance(ev, Cut):
             self._cancel_partial()  # a preview of a finished sentence is wasted work: the final replaces it
             self._finals.put_nowait((self._utt, ev, time.monotonic()))
@@ -177,10 +190,24 @@ class ChunkedRecognizer(Recognizer):
         if self._partial_task and not self._partial_task.done():
             self._partial_task.cancel()  # still queued: the model skips it; already running: result is dropped
 
+    async def _safe_embed(self, audio: np.ndarray):
+        try:
+            return await self._embed(audio)
+        except Exception:
+            log.exception("Speaker embedding failed")
+            return None
+
     async def _run_partial(self, utt: int, audio: np.ndarray) -> None:
         t0 = time.monotonic()
+        probe = self._embed is not None and not self._voice_probed and len(audio) >= VOICE_PROBE_S * SAMPLE_RATE
         try:
-            text = clean(await self._preview(audio))
+            if probe:  # first guess of who is talking, in parallel with the preview
+                raw, emb = await asyncio.gather(self._preview(audio), self._safe_embed(audio))
+                if emb is not None and utt == self._utt:
+                    self._voice_probed, self._voice_emb = True, emb
+            else:
+                raw = await self._preview(audio)
+            text = clean(raw)
         except asyncio.CancelledError:
             return  # the sentence ended while this preview was waiting
         except Exception:
@@ -200,39 +227,76 @@ class ChunkedRecognizer(Recognizer):
                 self._first_shown = True
                 self._n_first += 1
                 self._first_sum += now - self._utt_started_at
-            self._emit({"type": "partial", "utterance": utt, "committed": pair[0], "tentative": pair[1]})
+            ev = {"type": "partial", "utterance": utt, "committed": pair[0], "tentative": pair[1]}
+            if self._voice_emb is not None:
+                ev["embedding"], self._voice_emb = self._voice_emb, None
+            self._emit(ev)
 
     async def _final_loop(self) -> None:
         while True:
-            utt, cut, t_cut = await self._finals.get()
-            batch = [(utt, cut, t_cut)]
+            item = await self._finals.get()
+            batch = [item]
             # Catching up: Whisper-style models cost about the same for 3 s as for 25 s of audio, so when
             # sentences queue up (slow CPU), decode the waiting ones together instead of one by one.
-            total = len(cut.audio)
+            total = len(item[1].audio)
             while not self._finals.empty() and total < 22 * SAMPLE_RATE:
                 nxt = self._finals.get_nowait()
                 batch.append(nxt)
                 total += len(nxt[1].audio)
-            audio = cut.audio if len(batch) == 1 else np.concatenate(
-                [np.concatenate([c.audio, np.zeros(int(0.3 * SAMPLE_RATE), np.float32)]) for _, c, _ in batch]
-            )
             try:
-                text = clean(await self._transcribe(audio))
-            except Exception as exc:
-                log.exception("Final decode failed")
-                self._emit({"type": "error", "message": f"Recognition failed: {exc}"[:200]})
-                text = ""
-            latency = time.monotonic() - t_cut
-            if text:
-                self._n_final += 1
-                self._lat_sum += latency
-            first, last = batch[0][1], batch[-1][1]
-            self._emit({
-                "type": "final", "utterance": utt, "text": text,
-                "start": first.start / SAMPLE_RATE, "end": last.end / SAMPLE_RATE, "latency": round(latency, 2),
-            })
-            for u2, _, _ in batch[1:]:  # their preview lines are replaced by the merged sentence
-                self._emit({"type": "final", "utterance": u2, "text": "", "start": 0.0, "end": 0.0, "latency": 0.0})
-            for _ in batch:
-                self._finals.task_done()
+                for group in await self._groups(batch):
+                    await self._finish(group)
+            finally:
+                for _ in batch:
+                    self._finals.task_done()
 
+    async def _groups(self, batch: list[tuple]) -> list[list[tuple]]:
+        """Waiting sentences in decode groups of (utt, cut, t_cut, voiceprint). With speaker detection, only
+        consecutive sentences by the same voice share a group, so two speakers never end up in one caption."""
+        if self._embed is None:
+            return [[(*b, None) for b in batch]]
+        if len(batch) == 1:
+            return [[(*batch[0], _LATER)]]
+        embs = [await self._safe_embed(c.audio) for _, c, _ in batch]
+        groups = [[(*batch[0], embs[0])]]
+        for b, e in zip(batch[1:], embs[1:]):
+            prev = groups[-1][-1][3]
+            if e is not None and prev is not None and float(e @ prev) >= SAME_VOICE:
+                groups[-1].append((*b, e))
+            else:
+                groups.append([(*b, e)])
+        return groups
+
+    async def _decode_final(self, audio: np.ndarray) -> str:
+        try:
+            return clean(await self._transcribe(audio))
+        except Exception as exc:
+            log.exception("Final decode failed")
+            self._emit({"type": "error", "message": f"Recognition failed: {exc}"[:200]})
+            return ""
+
+    async def _finish(self, group: list[tuple]) -> None:
+        utt, first, t_cut, emb = group[0]
+        audio = first.audio if len(group) == 1 else np.concatenate(
+            [np.concatenate([c.audio, np.zeros(int(0.3 * SAMPLE_RATE), np.float32)]) for _, c, _, _ in group]
+        )
+        if emb is _LATER:  # one sentence: its voiceprint is computed while the text is decoded
+            text, emb = await asyncio.gather(self._decode_final(audio), self._safe_embed(first.audio))
+        else:
+            text = await self._decode_final(audio)
+            if len(group) > 1 and self._embed is not None:
+                known = [e for *_, e in group if e is not None]
+                emb = normalise(np.mean(known, axis=0)) if known else None
+        latency = time.monotonic() - t_cut
+        if text:
+            self._n_final += 1
+            self._lat_sum += latency
+        last = group[-1][1]
+        ev = {"type": "final", "utterance": utt, "text": text,
+              "start": first.start / SAMPLE_RATE, "end": last.end / SAMPLE_RATE, "latency": round(latency, 2)}
+        if self._embed is not None:
+            ev["embedding"] = emb
+            ev["speech_s"] = sum(len(c.audio) for _, c, _, _ in group) / SAMPLE_RATE
+        self._emit(ev)
+        for u2, *_ in group[1:]:  # their preview lines are replaced by the merged sentence
+            self._emit({"type": "final", "utterance": u2, "text": "", "start": 0.0, "end": 0.0, "latency": 0.0})

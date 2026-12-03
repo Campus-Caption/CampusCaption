@@ -292,3 +292,20 @@ select:hover, input[type="text"]:hover { border-color: var(--ink); }
   .share-grid { grid-template-columns: 1fr; justify-items: center; text-align: center; }
   .link-btn { font-size: .875rem; padding: .6rem .45rem; white-space: nowrap; }
 }
+
+/* ---------- detected speakers: rename / merge ---------- */
+#diarize-row { margin-top: 1rem; }
+.voices { margin-top: 1.25rem; padding: 1rem 1.25rem; background: var(--paper); border-radius: 8px; }
+.voices h3 { margin: 0 0 .25rem; font-size: 1.0625rem; }
+.voices ul { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.voices li { --sc: #c8003c; display: grid; grid-template-columns: .9rem minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .75rem; }
+.voices li[data-color="2"] { --sc: #4a4a4a; }
+.voices li[data-color="3"] { --sc: #0b5cad; }
+.voices li[data-color="4"] { --sc: #8a5a00; }
+.voices li[data-color="5"] { --sc: #1b6e2d; }
+.voices li[data-color="6"] { --sc: #7b1fa2; }
+.voices li[data-color="7"] { --sc: #b23c00; }
+.voices li[data-color="8"] { --sc: #00695c; }
+.voices .chip { width: .9rem; height: .9rem; border-radius: 50%; background: var(--sc); }
+.voices .fixed { grid-column: 2 / -1; font-weight: 700; }
+.voices input { font-weight: 700; }

@@ -20,8 +20,10 @@ class SessionSettings(BaseModel):
     language: str = Field("auto", pattern=r"^(auto|[a-z]{2})$")
     polish: bool = False  # Claude cleans up punctuation on finished sentences
     # One optional name per microphone, e.g. ["Lecturer", ""]: a named mic always shows that name next to its
-    # captions; an unnamed one ("") is shown as "Mic N".
+    # captions; an unnamed one ("") gets speaker detection, or is shown as "Mic N" when that is off.
     mic_labels: list[str] = Field(default_factory=list, max_length=MAX_MICS_LIMIT)
+    # Unnamed microphones: tell the voices apart ("Speaker 1", "Speaker 2", ...) instead of "Mic N".
+    diarize: bool = True
 
     @field_validator("mic_labels")
     @classmethod
