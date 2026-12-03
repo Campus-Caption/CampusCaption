@@ -157,6 +157,10 @@ class ChunkedRecognizer(Recognizer):
             return  # never more than one partial decode in flight
         if not self._seg.in_speech or self._finals.qsize() >= 2:
             return  # a finished sentence is waiting: it has priority over previews
+        if self._seg.pausing:
+            # No new words during a pause, so a preview would show nothing new; and if the pause ends the sentence,
+            # the final decode would have to wait for that preview (a running decode cannot be interrupted).
+            return
         dur = self._seg.duration
         if dur < self._partial_min or dur - self._last_partial_dur < self._step:
             return
