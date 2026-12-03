@@ -13,7 +13,6 @@ from pydantic import ValidationError
 from app.core.config import get_settings, url_is_loopback
 from app.models.schemas import CaptionSession as CaptionSessionOut, SessionCreate, SettingsPatch
 from app.stt import export
-from app.stt.analysis import AnalysisUnavailable, lecture_stats
 from app.stt.manager import CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
 from app.stt.models import LOCAL_MODELS
 from app.stt.types import SessionSettings
@@ -23,6 +22,7 @@ router = APIRouter(prefix="/captions", tags=["captions"])
 
 MAX_FRAME_BYTES = 64 * 1024
 MAX_LISTENERS = 500
+MAX_SNAPSHOT_WORDS = 1000
 SECRET_HEADER = "X-Lecturer-Secret"
 AUTH_TIMEOUT_S = 5.0
 
@@ -171,30 +171,6 @@ async def end_session(s: CaptionSession = Depends(owned_session), manager: Sessi
     return {"ok": True}
 
 
-@router.post("/session/{session_id}/analysis")
-async def analyse_session(ai: bool = True, s: CaptionSession = Depends(owned_session),
-                          manager: SessionManager = Depends(get_manager)):
-    """End-of-lecture analysis for the professor: exact numbers always, Claude's analysis when `ai` and a key
-    is configured. Call it before ending the session; nothing is stored on the server."""
-    items = s.transcript()
-    if not items:
-        raise _http(422, "empty", "Nothing was captioned in this session.")
-    labels = list(s.settings.speakers) if s.multi_mic else None
-    stats = lecture_stats(items, labels)
-    result = {"stats": stats, "analysis": None, "reason": "", "model": ""}
-    if not ai:
-        result["reason"] = "AI analysis was switched off."
-    elif manager.analyzer is None:
-        result["reason"] = "AI analysis needs ANTHROPIC_API_KEY in .env."
-    else:
-        try:
-            analysis = await manager.analyzer.analyse(items, labels, stats)
-            result.update(analysis=analysis.model_dump(), model=manager.analyzer.model)
-        except AnalysisUnavailable as exc:
-            result["reason"] = str(exc)
-    return result
-
-
 @router.get("/session/{session_id}/transcript")
 def transcript(s: CaptionSession = Depends(owned_session)):
     """The transcript as plain text, one sentence per line."""
@@ -285,12 +261,12 @@ async def ws_ingest(ws: WebSocket, session_id: str, mic: int = 1):
 
 
 @router.websocket("/ws/listen/{session_id}")
-async def ws_listen(ws: WebSocket, session_id: str, history: str = ""):
+async def ws_listen(ws: WebSocket, session_id: str, words: int = 0):
     """Public caption feed for the overlay, the lecturer's console and students' phones.
 
-    `?history=all` (the phone view): the first snapshot holds every sentence of the session so far instead of
-    the last 20, so a student who arrives late can scroll back to the start. Clearing the screen or ending the
-    session removes that text for everyone."""
+    `?words=100` (the phone view): the first snapshot holds the last sentences totalling at least that many words
+    instead of the last 20, so a student who joins late has some context. Clearing the screen or ending the
+    session removes the text for everyone."""
     manager: SessionManager = ws.app.state.captions
     await ws.accept()
     session = manager.get(session_id)
@@ -301,7 +277,7 @@ async def ws_listen(ws: WebSocket, session_id: str, history: str = ""):
     if len(session.subs) >= MAX_LISTENERS:
         await ws.close(4429)
         return
-    sub = session.subscribe(full=history == "all")
+    sub = session.subscribe(words=max(0, min(words, MAX_SNAPSHOT_WORDS)))
 
     async def sender() -> None:
         while True:

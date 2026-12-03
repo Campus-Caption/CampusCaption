@@ -70,7 +70,7 @@ function renderSettings(info) {
   }
   const wanted = saved.local_model || d.local_model;
   sel.value = models.some((m) => m.id === wanted && m.available) ? wanted : (models.find((m) => m.available)?.id || "");
-  $("model-hint").textContent = sel.value ? info.privacy : "No local model installed: pip install -r requirements-local.txt";
+  $("model-hint").textContent = sel.value ? info.privacy : "No local model installed: pip install -r requirements.txt";
   $("language").value = saved.language || d.language;
   const labels = saved.speakers || d.speakers || MIC_DEFAULT_LABELS;
   [1, 2].forEach((n) => ($(`label-${n}`).value = labels[n - 1] || MIC_DEFAULT_LABELS[n - 1]));
@@ -80,12 +80,6 @@ function renderSettings(info) {
   $("polish").closest("label").hidden = !info.polish.available; // optional extra: only shown once ANTHROPIC_API_KEY is set
   $("polish-hint").hidden = !info.polish.available;
   $("polish-hint").textContent = info.polish.available ? info.polish.privacy : `Not available: ${info.polish.reason}`;
-  const an = info.analysis || { available: false, reason: "" };
-  $("analyse").checked = an.available && saved.analyse !== false;
-  $("analyse").disabled = !an.available;
-  $("analyse-privacy").textContent = an.available
-    ? an.privacy + " Audio is never sent."
-    : "AI analysis needs ANTHROPIC_API_KEY in .env. Without it you still get the numbers (duration, pace, questions).";
 }
 
 function onSettingsChange() {
@@ -362,40 +356,31 @@ function stop() {
 // ------------------------------------------------------------------ wiring
 async function endSession() {
   if (!S.sessionId) return;
-  const ai = !!S.info.analysis?.available && $("analyse").checked;
-  const ask = ai
-    ? "End this session? Captions stop, the caption screen disconnects, and Claude analyses the transcript."
-    : "End this session? Captions stop and the caption screen disconnects.";
-  if (!confirm(ask)) return;
+  if (!confirm("End this session? Captions stop, the caption screen disconnects, and the transcript is downloaded.")) return;
   stop();
   const sid = S.sessionId;
-  Report.loading(ai);
-  let transcript = "", result = null;
   try {
+    // the session (and its transcript) is deleted on the server below, so download the transcript first
     const t = await api(`/api/captions/session/${sid}/transcript`);
-    if (t.ok) transcript = await t.text();
-    const r = await api(`/api/captions/session/${sid}/analysis?ai=${ai}`, { method: "POST" });
-    result = r.ok ? await r.json() : { error: await errorMessage(r) };
-  } catch (e) {
-    result = { error: "The analysis could not be loaded: " + (e.message || e) };
-  } finally {
-    // the session (and its transcript) is deleted on the server either way; the browser keeps the copy above
-    await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
-    S.feed?.close(); S.feed = null; S.sessionId = null;
-    S.code = S.joinUrl = null; showStudentsButton();
-    renderer.reset(); $("share").hidden = true; $("stats").textContent = "";
-    $("overlay-link").href = "/overlay";
-  }
-  Report.show(result, transcript);
+    if (t.ok) saveBlob(await t.blob(), "captions.txt");
+  } catch { /* ending the session matters more than the download */ }
+  await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
+  S.feed?.close(); S.feed = null; S.sessionId = null;
+  S.code = S.joinUrl = null; showStudentsButton();
+  renderer.reset(); $("share").hidden = true; $("stats").textContent = "";
+  $("overlay-link").href = "/overlay";
+}
+
+function saveBlob(blob, name) {
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 async function exportTranscript() {
   const res = await api(`/api/captions/session/${S.sessionId}/transcript`);
   if (!res.ok) { notice(await errorMessage(res), "error"); return; }
-  const blob = await res.blob();
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: "captions.txt" });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  saveBlob(await res.blob(), "captions.txt");
 }
 
 async function copy(text, btn) {
@@ -436,10 +421,6 @@ async function init() {
   $("share-copy").onclick = (e) => copy(S.joinUrl, e.target);
   $("export").onclick = exportTranscript;
   $("end").onclick = endSession;
-  $("analyse").addEventListener("change", () => store.set({ analyse: $("analyse").checked }));
-  $("close-report").onclick = () => { $("report").hidden = true; };
-  $("dl-analysis").onclick = () => Report.download("markdown");
-  $("dl-transcript").onclick = () => Report.download("transcript");
   window.addEventListener("beforeunload", (e) => { if (S.wantOn) { e.preventDefault(); e.returnValue = ""; } });
 }
 init();

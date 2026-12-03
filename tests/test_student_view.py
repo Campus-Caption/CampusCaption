@@ -88,7 +88,7 @@ def test_students_never_need_the_lecturer_password(client, monkeypatch):
     assert client.get(f"/api/captions/join/{data['code']}").status_code == 200
     assert client.get(f"/api/captions/session/{data['session_id']}/qr.svg").status_code == 200
     assert client.get(f"/j/{data['code']}", follow_redirects=False).status_code == 303
-    with client.websocket_connect(f"/api/captions/ws/listen/{data['session_id']}?history=all") as ws:
+    with client.websocket_connect(f"/api/captions/ws/listen/{data['session_id']}?words=100") as ws:
         assert ws.receive_json()["type"] == "snapshot"
 
 
@@ -99,12 +99,12 @@ def test_join_link_uses_public_url(client, monkeypatch):
 
 
 # ------------------------------------------------------------------ scrollback
-def test_phones_get_the_whole_lecture_projector_gets_the_last_20(client):
+def test_phones_get_about_100_words_projector_gets_the_last_20(client):
     sid = new_session(client)["session_id"]
-    say(session_obj(sid), 25)
-    with client.websocket_connect(f"/api/captions/ws/listen/{sid}?history=all") as ws:
+    say(session_obj(sid), 25)  # "Sentence 7." is 2 words
+    with client.websocket_connect(f"/api/captions/ws/listen/{sid}?words=10") as ws:
         snap = ws.receive_json()
-        assert [h["utterance"] for h in snap["history"]] == list(range(1, 26))
+        assert [h["utterance"] for h in snap["history"]] == list(range(21, 26))  # 5 sentences = 10 words
     with client.websocket_connect(f"/api/captions/ws/listen/{sid}") as ws:
         assert [h["utterance"] for h in ws.receive_json()["history"]] == list(range(6, 26))
     assert len(client.get(f"/api/captions/session/{sid}").json()["history"]) == 20  # polling fallback
@@ -116,7 +116,7 @@ def test_clearing_reaches_phones_through_cleared_upto(client):
     say(s, 3)
     assert client.get(f"/api/captions/session/{sid}").json()["cleared_upto"] == 0
     assert client.post(f"/api/captions/session/{sid}/clear").status_code == 200
-    with client.websocket_connect(f"/api/captions/ws/listen/{sid}?history=all") as ws:
+    with client.websocket_connect(f"/api/captions/ws/listen/{sid}?words=100") as ws:
         snap = ws.receive_json()
     assert snap["history"] == [] and snap["cleared_upto"] == 3
 

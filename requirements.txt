@@ -1,10 +1,20 @@
+# Everything needed to run CampusCaption and its tests. Speech recognition is local-only, so the
+# engine runtimes are always included.
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.0
 pydantic-settings>=2.4
 jinja2>=3.1.0
 httpx>=0.27
-anthropic>=2.13         # end-of-lecture analysis (official SDK)
 numpy>=1.26
 onnxruntime>=1.18
 segno>=1.6              # QR code for students to join (pure Python)
+sherpa-onnx>=1.13.4     # Parakeet TDT v3 (default) and Nemotron 3.5 ASR Streaming, fast on CPU
+faster-whisper>=1.1.0   # Whisper large-v3-turbo / small
+# NVIDIA GPU support for Whisper (CUDA 12). Harmless without a GPU, it only adds ~1 GB of libraries.
+nvidia-cublas-cu12; platform_system != "Darwin"
+nvidia-cudnn-cu12==9.*; platform_system != "Darwin"
+# Tests: pytest
+pytest>=8.0
+pytest-asyncio>=0.24
+pytest-timeout>=2.3

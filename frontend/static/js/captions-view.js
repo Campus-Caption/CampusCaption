@@ -2,7 +2,7 @@
 // Layout rule that fixes the prototype's "text jumps over 3 lines": text is LEFT-aligned and anchored to the
 // bottom; finished sentences stay where they are, only the live sentence grows, and old lines scroll away.
 const CaptionFeed = (() => {
-  // `query`: extra query string for the WebSocket only, e.g. "history=all" (phones get the whole lecture once;
+  // `query`: extra query string for the WebSocket only, e.g. "words=100" (phones get the last ~100 words once;
   // the polling fallback keeps the small 20-sentence snapshot, which Renderer's keepOlder merges in).
   function connect(sessionId, handlers, { query = "" } = {}) {
     let ws, closed = false, retry = 500, pollTimer = null;
@@ -36,10 +36,11 @@ const CaptionFeed = (() => {
   class Renderer {
     // keepOlder: a snapshot (reconnect, polling fallback) only replaces the sentences it contains; older ones stay,
     // unless the lecturer cleared them meanwhile (cleared_upto). Used by the phone view, which keeps scrollback.
-    constructor(el, { maxHistory = 30, keepOlder = false } = {}) {
+    constructor(el, { maxHistory = 30, maxWords = 0, keepOlder = false } = {}) {
       this.el = el;
       this.sentences = new Map(); // utterance id -> {el, speaker, live, committed, tentative, text}
       this.maxHistory = maxHistory;
+      this.maxWords = maxWords; // 0 = no limit; otherwise the oldest finished sentences go once the text exceeds it
       this.keepOlder = keepOlder;
       this.follow = true; // false = the reader scrolled up; new text must not yank them back down
       this.labels = ["Lecturer", "Audience"];
@@ -118,7 +119,21 @@ const CaptionFeed = (() => {
       const s = this._node(id, speaker);
       Object.assign(s, { live: false, text });
       this._paint(s);
+      this._trimWords();
       this.scroll();
+    }
+    _trimWords() {
+      if (!this.maxWords) return;
+      const count = (s) => (s.live ? `${s.committed} ${s.tentative}` : s.text || "").split(/\s+/).filter(Boolean).length;
+      let total = 0;
+      for (const s of this.sentences.values()) total += count(s);
+      for (const [id, s] of this.sentences) {
+        if (total <= this.maxWords || this.sentences.size <= 1) break;
+        if (s.live) continue;
+        total -= count(s);
+        s.el.remove();
+        this.sentences.delete(id);
+      }
     }
     revise(id, text) { const s = this.sentences.get(id); if (s) { s.text = text; if (!s.live) this._paint(s); } }
     clear() { this.reset(); }

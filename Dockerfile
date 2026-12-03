@@ -6,8 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # Speech recognition runs only on local models, so their runtimes are always installed.
-COPY requirements.txt requirements-local.txt ./
-RUN pip install --no-cache-dir -r requirements-local.txt
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY frontend ./frontend
