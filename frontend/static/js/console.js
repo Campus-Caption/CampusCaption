@@ -365,11 +365,78 @@ async function endSession() {
     if (t.ok) saveBlob(await t.blob(), "captions.txt");
   } catch { /* ending the session matters more than the download */ }
   await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
+  forgetSession();
+}
+
+// Drop this tab's link to the session (the session itself is left alone).
+function forgetSession() {
   S.feed?.close(); S.feed = null; S.sessionId = null;
   S.code = S.joinUrl = null; showStudentsButton();
   renderer.reset(); $("share").hidden = true; $("stats").textContent = "";
   $("overlay-link").href = "/overlay";
 }
+
+// Continue a session that another console tab handed over: same session, so the projector and phones keep going.
+function adoptSession(h) {
+  S.sessionId = h.sessionId; S.code = h.code; S.joinUrl = h.joinUrl;
+  showStudentsButton();
+  $("overlay-link").href = overlayUrl();
+  $("share").hidden = false;
+  S.feed = CaptionFeed.connect(S.sessionId, { onEvent: onFeed });
+  if (h.on) start();
+}
+
+// ------------------------------------------------------------------ one console tab at a time
+// Two console tabs would mean two sessions, two microphones and a projector showing the wrong one. Only the tab
+// holding the "cc-console" lock is the console; any other tab says so and can take over, receiving the running
+// session (and switching the microphone over) rather than starting a new one. A closed tab frees the lock by itself.
+const Tabs = (() => {
+  const channel = "BroadcastChannel" in window ? new BroadcastChannel("cc-console") : null;
+  let release = null, handover = null, asked = false, onActive = null;
+
+  function screen(on, moved = false) {
+    document.body.classList.toggle("elsewhere", on);
+    $("elsewhere").hidden = !on;
+    $("elsewhere-h").textContent = moved ? "The console moved to another tab" : "CampusCaption is already open in another tab";
+  }
+  async function hold() {
+    if (asked && !handover) await new Promise((r) => { const t = setTimeout(r, 1500); waitForHandover = () => { clearTimeout(t); r(); }; });
+    const h = handover; handover = null; asked = false;
+    screen(false);
+    onActive(h);
+    return new Promise((r) => (release = r));          // keep the lock until this tab hands over or closes
+  }
+  let waitForHandover = () => {};
+  const queue = () => navigator.locks.request("cc-console", hold);
+
+  channel && channel.addEventListener("message", ({ data }) => {
+    if (data?.type === "take" && release) {
+      const h = { type: "handover", sessionId: S.sessionId, code: S.code, joinUrl: S.joinUrl, on: S.wantOn };
+      stop(); forgetSession();
+      $("app").hidden = true;
+      channel.postMessage(h);
+      screen(true, true);
+      release(); release = null;
+      queue();                                          // become the console again if the other tab closes
+    } else if (data?.type === "handover") {
+      handover = data.sessionId ? data : null;
+      waitForHandover();
+    }
+  });
+
+  return {
+    claim(cb) {
+      onActive = cb;
+      if (!navigator.locks || !channel) { cb(null); return; }   // very old browser: no protection, as before
+      navigator.locks.request("cc-console", { ifAvailable: true }, (lock) => {
+        if (lock) return hold();
+        screen(true);
+        queue();
+      });
+    },
+    take() { asked = true; channel.postMessage({ type: "take" }); },
+  };
+})();
 
 function saveBlob(blob, name) {
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
@@ -394,7 +461,13 @@ async function init() {
   S.info = await res.json();
   if (S.info.auth_required && !secret.get()) secret.ask(false);
   renderSettings(S.info);
-  $("app").hidden = false;
+  $("overlay-app").hidden = !S.info.overlay_app; // only offered once the Windows app has been built
+  $("overlay-app").addEventListener("click", () => notice(
+    "Downloading the desktop overlay (about 120 MB). When it has finished, open CampusCaptionOverlay-Setup.exe from "
+    + "your downloads: it installs in a few seconds and then shows a confirmation. If Windows warns about an unknown "
+    + "app, choose “More info” and “Run anyway”.", "info"));
+  $("take-over").onclick = () => Tabs.take();
+  Tabs.claim((handover) => { $("app").hidden = false; if (handover) adoptSession(handover); });
   if (navigator.mediaDevices?.enumerateDevices) listMics().catch(() => {});
   if (!navigator.mediaDevices?.getUserMedia) notice("This browser or connection does not allow microphone access (HTTPS or localhost required).", "error");
 
