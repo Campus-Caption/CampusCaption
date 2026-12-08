@@ -28,6 +28,13 @@ pipeline and fails if any file is written or any audio shows up in the logs.
 
 Manual start: `pip install -r requirements.txt` then `python main.py`. Docker: `docker compose up --build`.
 
+## Captions floating over the slides (Windows)
+
+The projector page is an ordinary browser window. For captions that float over PowerPoint with no window
+frame and no background, build the small desktop overlay once (`overlay-appuild.bat`, needs Node.js).
+The console then offers **Desktop overlay**: a one-click installer for a window that is transparent, click-through and
+always on top. It finds the running session by itself. Details in `overlay-app/README.md`.
+
 ## Students on their phones
 
 Students can follow the captions on their own phones, with no app and no account. They can choose the text size
@@ -49,6 +56,7 @@ remove the text from the phones as well.
 - `app/api/routes/captions.py` - REST + WebSocket API
 - `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), optional Claude cleanup, session manager
 - `app/templates/`, `frontend/static/` - console (`/`), overlay (`/overlay`) and the students' phone view (`/watch`, `/j/<code>`)
+- `overlay-app/` - the Windows desktop overlay (Electron)
 - `scripts/stt_smoke.py` - run a WAV through a real local model and report speed
 - `tests/` - `pip install -r requirements.txt && pytest`
 

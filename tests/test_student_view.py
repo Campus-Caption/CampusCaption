@@ -151,3 +151,45 @@ def test_console_learns_whether_phones_can_reach_the_server(client, monkeypatch)
     monkeypatch.setattr(get_settings(), "public_url", "http://192.168.1.20:8080", raising=False)
     info = client.get("/api/captions/engines", headers=local).json()
     assert info["lan_ready"] is True and info["public_url"] == "http://192.168.1.20:8080"
+
+
+# ------------------------------------------------------------------ desktop overlay app
+def test_overlay_app_finds_the_newest_session_from_this_computer(client, monkeypatch):
+    from app.api.routes import captions
+    monkeypatch.setattr(captions, "is_local_request", lambda request: True)
+    assert client.get("/api/captions/overlay/current").json() == {"session_id": None}
+    first = new_session(client)["session_id"]
+    assert client.get("/api/captions/overlay/current").json() == {"session_id": first}
+    session_obj(first).created -= 100  # an older one must lose against a new one
+    second = new_session(client)["session_id"]
+    assert client.get("/api/captions/overlay/current").json() == {"session_id": second}
+
+
+def test_overlay_app_lookup_is_for_this_computer_only(client):
+    new_session(client)
+    r = client.get("/api/captions/overlay/current")  # the test client is not 127.0.0.1
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "local_only"
+
+
+def test_a_reverse_proxy_does_not_count_as_this_computer():
+    from types import SimpleNamespace
+    from app.api.routes.captions import is_local_request
+    local = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={})
+    assert is_local_request(local)
+    proxied = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"x-forwarded-for": "203.0.113.9"})
+    assert not is_local_request(proxied)
+    assert not is_local_request(SimpleNamespace(client=SimpleNamespace(host="192.168.0.9"), headers={}))
+    assert not is_local_request(SimpleNamespace(client=None, headers={}))
+
+
+def test_overlay_download_and_the_console_flag(client, monkeypatch, tmp_path):
+    from app.api.routes import captions
+    monkeypatch.setattr(captions, "OVERLAY_EXE", tmp_path / "missing.exe")
+    assert client.get("/api/captions/engines").json()["overlay_app"] is False
+    assert client.get("/api/captions/overlay/download").status_code == 404
+    exe = tmp_path / "CampusCaptionOverlay-Setup.exe"
+    exe.write_bytes(b"MZ-test")
+    monkeypatch.setattr(captions, "OVERLAY_EXE", exe)
+    assert client.get("/api/captions/engines").json()["overlay_app"] is True
+    r = client.get("/api/captions/overlay/download")
+    assert r.status_code == 200 and r.content == b"MZ-test" and "CampusCaptionOverlay-Setup.exe" in r.headers["content-disposition"]
