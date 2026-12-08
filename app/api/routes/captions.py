@@ -4,10 +4,11 @@ import hmac
 import io
 import json
 import logging
+from pathlib import Path
 
 import segno
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import ValidationError
 
 from app.core.config import get_settings, url_is_loopback
@@ -24,6 +25,8 @@ MAX_FRAME_BYTES = 64 * 1024
 MAX_LISTENERS = 500
 MAX_SNAPSHOT_WORDS = 1000
 SECRET_HEADER = "X-Lecturer-Secret"
+OVERLAY_EXE = Path(__file__).resolve().parents[3] / "overlay-app" / "dist" / "CampusCaptionOverlay-Setup.exe"
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 AUTH_TIMEOUT_S = 5.0
 
 
@@ -78,7 +81,33 @@ def engines(request: Request, manager: SessionManager = Depends(get_manager)):
     base = public_base(request)
     # lan_ready is False when the join link would point at 127.0.0.1, which a phone cannot open
     return {**manager.engines(), "auth_required": bool(get_settings().lecturer_secret),
-            "public_url": base, "lan_ready": not url_is_loopback(base)}
+            "public_url": base, "lan_ready": not url_is_loopback(base), "overlay_app": OVERLAY_EXE.is_file()}
+
+
+# --------------------------------------------------------------------------- desktop overlay (Windows app)
+def is_local_request(request: Request) -> bool:
+    """True only for a request made from this very computer, not relayed by a reverse proxy."""
+    forwarded = any(h in request.headers for h in ("x-forwarded-for", "forwarded", "x-real-ip"))
+    return not forwarded and request.client is not None and request.client.host in LOOPBACK_HOSTS
+
+
+@router.get("/overlay/current")
+def overlay_current(request: Request, manager: SessionManager = Depends(get_manager)):
+    """For the desktop overlay app on the lecturer's computer: which session should it show? The newest one.
+    Only answers requests from this computer, so nobody on the network can look up a session id."""
+    if not is_local_request(request):
+        raise _http(403, "local_only", "Only available on the computer that runs CampusCaption.")
+    newest = max(manager.sessions.values(), key=lambda s: s.created, default=None)
+    return {"session_id": newest.id if newest else None}
+
+
+@router.get("/overlay/download")
+def overlay_download():
+    """Installer of the desktop overlay app (a transparent, click-through caption window), built with overlay-app/build.bat."""
+    if not OVERLAY_EXE.is_file():
+        raise _http(404, "not_built", "The desktop overlay has not been built yet. Run overlay-app\build.bat once.")
+    return FileResponse(OVERLAY_EXE, media_type="application/vnd.microsoft.portable-executable",
+                        filename="CampusCaptionOverlay-Setup.exe")
 
 
 @router.post("/engines/local/{model}/warm", dependencies=[Depends(require_lecturer)])
