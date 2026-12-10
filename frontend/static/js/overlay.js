@@ -7,6 +7,7 @@ const stage = document.getElementById("stage");
 const capsEl = document.getElementById("caps");
 const hint = document.getElementById("hint");
 const renderer = new CaptionFeed.Renderer(capsEl);
+new ResizeObserver(() => renderer.scroll()).observe(capsEl);
 const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"]];
 const LINES = [1, 2, 3, 4, 5];
 
@@ -28,10 +29,10 @@ function apply() {
   document.body.dataset.theme = prefs.theme;
   stage.classList.toggle("off", !prefs.on);
   const t = document.getElementById("b-toggle");
-  t.textContent = "Captions: " + (prefs.on ? "on" : "off");
+  t.querySelector("span").textContent = prefs.on ? "Captions on" : "Captions off";
   t.setAttribute("aria-pressed", String(prefs.on));
-  document.getElementById("b-lines").textContent = prefs.lines + (prefs.lines === 1 ? " line" : " lines");
-  document.getElementById("b-theme").textContent = THEMES.find(([k]) => k === prefs.theme)[1];
+  document.querySelector("#b-lines span").textContent = prefs.lines + (prefs.lines === 1 ? " line" : " lines");
+  document.querySelector("#b-theme span").textContent = THEMES.find(([k]) => k === prefs.theme)[1];
   renderer.scroll();
 }
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,11 @@ $("b-theme").onclick = () => {
   prefs.theme = THEMES[(i + 1) % THEMES.length][0]; save(); apply();
 };
 $("b-full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+document.addEventListener("fullscreenchange", () => {
+  const active = Boolean(document.fullscreenElement);
+  $("b-full").setAttribute("aria-pressed", String(active));
+  $("b-full").querySelector("span").textContent = active ? "Exit fullscreen" : "Fullscreen";
+});
 $("b-pip").onclick = async () => {
   // Document Picture-in-Picture keeps the captions floating above other windows (Chrome/Edge).
   if (!window.documentPictureInPicture) { alert("Pop-out is not supported by this browser (Chrome/Edge)."); return; }
@@ -74,7 +80,7 @@ function activity() {
 function updateEmpty() { stage.classList.toggle("empty", capsEl.children.length === 0); }
 
 if (!sid) {
-  hint.textContent = "No ?session=… in the address. Please copy the link from the console.";
+  hint.textContent = "Open the overlay link from the lecturer console to see captions.";
 } else {
   hint.textContent = "Waiting for captions…";
   CaptionFeed.connect(sid, {
