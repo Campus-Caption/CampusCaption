@@ -1,5 +1,4 @@
-/* Lecturer console: one column, the caption monitor on top, a quiet desk below.
-   Type scale (px): 15 small, 17 body, 22 section, 32 brand-size moments; captions scale with the viewport. */
+/* Lecturer console: settings beside the monitor on desktop, stacked on narrow screens. */
 :root {
   /* Technische Hochschule Augsburg palette (2024 corporate design): pink, black, white.
      Pink #FF0350 is the brand colour; as text on white it is darkened to #C8003C for 6:1 contrast. */
@@ -39,9 +38,7 @@ body { margin: 0; background: var(--desk); color: var(--ink); font: 400 1.0625re
 /* ---------- top line: brand left, on-air state right ---------- */
 .top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; font-weight: 800; font-size: 1.25rem; letter-spacing: -.01em; }
-.mark { display: grid; gap: 3px; width: 1.5rem; }
-.mark i { display: block; height: 5px; border-radius: 1px; background: var(--ink); }
-.mark i:last-child { width: 62%; background: var(--tally); }
+.brand img { display: block; width: 1.5rem; height: auto; }
 
 .top-right { display: flex; align-items: center; gap: .75rem 1.5rem; flex-wrap: wrap; justify-content: flex-end; }
 .projector { display: flex; align-items: center; gap: .25rem; }
@@ -131,7 +128,7 @@ h2 { margin: 0; font-size: 1.375rem; font-weight: 800; letter-spacing: -.01em; }
 .hint { margin: 0; color: var(--muted); font-size: .9375rem; max-width: 62ch; }
 .hint:empty { display: none; }
 .hint.warn { color: #8a5a00; margin-top: .6rem; }
-.block-head:has(+ #share:not([hidden])) .output-empty { display: none; }
+#output:has(#share:not([hidden])) .output-empty { display: none; }
 
 /* fields */
 select, input[type="text"] {
@@ -239,6 +236,97 @@ select:hover, input[type="text"]:hover { border-color: var(--ink); }
 .notice { margin: 0 0 1rem; padding: .85rem 1.1rem; border-radius: 8px; border-left: 4px solid; font-size: .9375rem; }
 .notice.error { background: #ffe8ee; color: #7a0026; border-color: var(--tally); }
 .notice.info { background: var(--paper); color: var(--ink); border-color: var(--ink); }
+
+/* The settings determine the minimum height. Extra space belongs to the transcript. */
+@media (min-width: 60rem) {
+  .page {
+    --section-gap: clamp(.55rem, 1.8vh, 1.3rem);
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    max-width: none;
+    padding: .75rem clamp(1rem, 1.65vw, 2rem) 1rem;
+  }
+  .top {
+    padding-bottom: .65rem;
+    margin-bottom: var(--section-gap);
+    border-bottom: 1px solid var(--rule);
+  }
+  #app {
+    flex: 1;
+    display: grid;
+    grid-template-columns: clamp(26rem, 36vw, 35rem) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: clamp(1rem, 2vw, 2.5rem);
+    align-content: start;
+  }
+  .monitor {
+    grid-area: 1 / 2 / span 4;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .preview { flex: 1; min-height: 10rem; }
+  /* Keep the scrollport independent of transcript length as new lines arrive. */
+  .preview .cap-scroll {
+    position: absolute;
+    inset: auto 2rem 1.25rem;
+    max-height: calc(100% - 3rem);
+  }
+
+  .block {
+    grid-column: 1;
+    min-width: 0;
+    margin: 0;
+    padding: var(--section-gap) 0;
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+  #mics { border: 0; padding-top: 0; }
+  #output { padding-bottom: 0; }
+  .block-head { gap: .1rem .75rem; margin-bottom: .55rem; }
+  .block .hint { max-width: none; font-size: .875rem; line-height: 1.35; }
+  .strip {
+    grid-template-columns: 1.35rem minmax(0, 1.5fr) minmax(0, 1fr) 1.8rem;
+    grid-template-areas: "channel device name end" ". level level .";
+    gap: .3rem .4rem;
+    padding: .4rem .4rem .4rem .1rem;
+  }
+  .ch { grid-area: channel; }
+  .strip .sel { grid-area: device; }
+  .strip .name { grid-area: name; }
+  .strip .meter { grid-area: level; height: .35rem; }
+  .strip-end { grid-area: end; width: 1.8rem; height: 2rem; }
+  .block select, .block input[type="text"] { padding: .35rem .45rem; font-size: .9375rem; }
+  .fields { grid-template-columns: minmax(0, 1fr) 10.75rem; gap: .65rem; }
+  .field { min-width: 0; gap: .2rem; }
+  .add { margin-top: .2rem; padding: .4rem .55rem; }
+  .check { margin-top: .5rem; gap: .5rem; }
+  #polish-hint, #analyse-privacy { margin-top: .3rem; }
+  .actions { margin: .55rem 0 0; }
+  .actions button { padding: .45rem .7rem; }
+  .report { width: min(100%, 62rem); align-self: center; }
+}
+
+@media (min-width: 60rem) and (max-height: 50rem) {
+  .page { --section-gap: .4rem; padding-block: .45rem; }
+  .block-head { margin-bottom: .35rem; }
+}
+
+@media (min-width: 60rem) and (max-height: 43rem) {
+  #app:has(#mic-row-2:not([hidden])) {
+    grid-template-columns: clamp(31.5rem, 42vw, 36rem) minmax(0, 1fr);
+  }
+  .strip { row-gap: .15rem; padding-block: .25rem; }
+}
+
+@media (min-width: 60rem) and (max-height: 40rem) {
+  .page { --section-gap: .25rem; padding-block: .25rem; }
+  .top { padding-bottom: .3rem; }
+  .block-head { align-items: center; flex-wrap: nowrap; margin-bottom: .25rem; }
+  .block-head h2 { flex: none; }
+  .strip + .strip, .hint.warn, .check, .actions { margin-top: .25rem; }
+}
 
 /* ---------- small screens ---------- */
 @media (max-width: 44rem) {
