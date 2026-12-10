@@ -18,6 +18,13 @@ body[data-theme="transparent"] .cap-line {
 }
 body[data-theme="transparent"] .cap-line.live .tentative { opacity: 1; }  /* no half-faded words on a slide */
 
+/* Share screen: the shared window fills the screen (letterboxed), captions sit on top like subtitles */
+.screen { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.screen[hidden] { display: none; }
+html:has(body.sharing) { background: #000; }
+body.sharing .stage { padding: 0 3vw 4vh; }
+body.sharing .bar #b-share { background: #c8003c; color: #fff; }
+
 .stage { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 2vh 3vw 5vh; }
 .cap-box {
   width: min(100%, 1400px); background: var(--bg); color: var(--fg); border-radius: 14px;

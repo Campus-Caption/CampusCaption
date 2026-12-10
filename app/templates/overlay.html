@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="/static/css/overlay.css" />
 </head>
 <body>
+  <!-- Share screen: the lecturer's slides (any window or screen), with the captions drawn on top -->
+  <video id="screen" class="screen" autoplay muted playsinline hidden></video>
   <main id="stage" class="stage">
     <div id="box" class="cap-box"><div id="caps" class="cap-scroll" aria-live="polite"></div></div>
     <p id="hint" class="hint"></p>
@@ -31,6 +33,7 @@
     <button id="b-plus" type="button" title="Larger text">A+</button>
     <button id="b-lines" type="button" title="Number of lines">3 lines</button>
     <button id="b-theme" type="button" title="Colour scheme">Dark</button>
+    <button id="b-share" type="button" aria-pressed="false" title="Show your slides here, with the captions on top">Share screen</button>
     <button id="b-pip" type="button" title="Floating window">Pop-out</button>
     <button id="b-full" type="button" title="Fullscreen">Fullscreen</button>
   </nav>
