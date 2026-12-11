@@ -26,5 +26,3 @@ models/
 *.bin
 *.pt
 *.onnx
-
-node_modules/

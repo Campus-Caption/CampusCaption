@@ -4,19 +4,6 @@ html, body { margin: 0; height: 100%; font-family: "Atkinson Hyperlegible Next",
 body[data-theme="dark"]  { --fg: #fff; --bg: rgba(0,0,0,.85); background: #000; }
 body[data-theme="light"] { --fg: #111; --bg: rgba(255,255,255,.95); background: #fff; }
 body[data-theme="contrast"] { --fg: #ffe600; --bg: #000; background: #000; }
-/* Subtitles like YouTube / Netflix, for the desktop overlay window: white text on a dark box that hugs each
-   sentence, centred, growing upwards from the bottom of the window. Nothing else is drawn, so slides stay visible. */
-html:has(body[data-theme="transparent"]) { background: transparent; }
-body[data-theme="transparent"] { --fg: #fff; --bg: transparent; background: transparent; }
-body[data-theme="transparent"] .stage { padding: 0; align-items: flex-end; }
-body[data-theme="transparent"] .cap-box { width: 100%; padding: 0; border-radius: 0; font-weight: 500; }
-body[data-theme="transparent"] .cap-scroll { text-align: center; max-height: calc(var(--fs) * 1.75 * var(--lines)); }
-body[data-theme="transparent"] .cap-line {
-  width: fit-content; max-width: 100%; margin: 0 auto .2em; padding: .08em .45em .12em;
-  background: rgba(8, 8, 8, .78); border-radius: .18em; line-height: 1.35;
-  -webkit-box-decoration-break: clone; box-decoration-break: clone;
-}
-body[data-theme="transparent"] .cap-line.live .tentative { opacity: 1; }  /* no half-faded words on a slide */
 
 .stage { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 2vh 3vw 5vh; }
 .cap-box {

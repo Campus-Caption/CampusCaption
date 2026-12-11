@@ -37,20 +37,16 @@ body { margin: 0; background: var(--desk); color: var(--ink); font: 400 1.0625re
 .page { max-width: 62rem; margin: 0 auto; padding: 1.25rem 1.5rem 4rem; }
 
 /* ---------- top line: brand left, on-air state right ---------- */
-.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .9rem; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; font-weight: 800; font-size: 1.25rem; letter-spacing: -.01em; }
 .mark { display: grid; gap: 3px; width: 1.5rem; }
 .mark i { display: block; height: 5px; border-radius: 1px; background: var(--ink); }
 .mark i:last-child { width: 62%; background: var(--tally); }
 
-/* actions: projector controls on the left, students on the right; one row on desktop, stacked on a phone */
-.toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem 1rem; margin-bottom: 1.1rem; padding-bottom: 1.1rem; border-bottom: 1px solid var(--rule); }
-.projector { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
-.link-btn.dl { display: inline-flex; align-items: center; gap: .4rem; }
-.link-btn.dl[hidden] { display: none; }
-.link-btn.dl svg { width: 1.05rem; height: 1.05rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.top-right { display: flex; align-items: center; gap: .75rem 1.5rem; flex-wrap: wrap; justify-content: flex-end; }
+.projector { display: flex; align-items: center; gap: .25rem; }
 .projector .primary { padding: .6rem 1rem; }
-.link-btn { background: none; text-decoration: none; color: var(--ink); font-weight: 700; font-size: .9375rem; padding: .6rem .7rem; border-radius: 6px; }
+.link-btn { background: none; color: var(--ink); font-weight: 700; font-size: .9375rem; padding: .6rem .7rem; border-radius: 6px; }
 .link-btn:hover { background: var(--paper); text-decoration: underline; text-decoration-color: var(--tha-pink); text-underline-offset: 3px; }
 .onair { display: inline-flex; align-items: center; gap: .55rem; margin: 0; font-weight: 700; font-size: .9375rem; }
 .lamp { width: .65rem; height: .65rem; border-radius: 50%; background: #b3b3b3; flex: none; }
@@ -207,11 +203,6 @@ select:hover, input[type="text"]:hover { border-color: var(--ink); }
 .share-foot { display: flex; justify-content: flex-end; margin: 0; }
 
 /* notices */
-/* another tab is the console */
-body.elsewhere .toolbar, body.elsewhere #state-chip { display: none; }
-.elsewhere-card { max-width: 40rem; margin: 3rem 0; padding: 1.75rem 2rem; background: var(--paper); border-radius: 10px; border-top: 6px solid var(--tha-pink); }
-.elsewhere-card h2 { margin: 0 0 .6rem; font-size: 1.5rem; }
-.elsewhere-card p { margin: 0 0 1.25rem; line-height: 1.55; color: var(--muted); }
 .notice { margin: 0 0 1rem; padding: .85rem 1.1rem; border-radius: 8px; border-left: 4px solid; font-size: .9375rem; }
 .notice.error { background: #ffe8ee; color: #7a0026; border-color: var(--tally); }
 .notice.info { background: var(--paper); color: var(--ink); border-color: var(--ink); }
@@ -233,10 +224,12 @@ body.elsewhere .toolbar, body.elsewhere #state-chip { display: none; }
   .strip .strip-end { grid-column: 3; grid-row: 1; }
   .actions > * { flex: 1 1 100%; }
   .danger { margin-left: 0; }
-  /* phone: brand and Live on one line, then the projector buttons and the students button, full width */
-  .toolbar { flex-direction: column; align-items: stretch; }
-  .projector .primary { flex: 1 1 100%; min-width: 0; padding: .7rem .75rem; }
-  .projector .link-btn { flex: 1 1 auto; justify-content: center; }
+  /* phone: brand and Live on one line, the projector buttons as one full-width row below */
+  .top { display: grid; grid-template-columns: 1fr auto; row-gap: .75rem; }
+  .top-right { display: contents; }
+  .projector { grid-column: 1 / -1; }
+  .projector .primary { flex: 1 1 auto; min-width: 0; padding: .6rem .75rem; font-size: .9375rem; }
+  .students { grid-column: 1 / -1; }
   .share { padding: 1.25rem 1rem; }
   .share-grid { grid-template-columns: 1fr; justify-items: center; text-align: center; }
   .link-btn { font-size: .875rem; padding: .6rem .45rem; white-space: nowrap; }
