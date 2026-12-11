@@ -1,5 +1,5 @@
 // Caption screen for the projector / students' second screen.
-// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast|transparent
+// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast
 // &controls=0 (hide the buttons)  &hide=8 (fade out after N s without speech, 0 = never)  &off=1 (start hidden)
 // &join=0|1 (room code + QR for students' phones in the corner; also the "Join code" button and the j key)
 const q = new URLSearchParams(location.search);
@@ -8,7 +8,7 @@ const stage = document.getElementById("stage");
 const capsEl = document.getElementById("caps");
 const hint = document.getElementById("hint");
 const renderer = new CaptionFeed.Renderer(capsEl);
-const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"], ["transparent", "No box"]];
+const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"]];
 const LINES = [1, 2, 3, 4, 5];
 
 let prefs = { size: 40, lines: 3, theme: "dark", on: true, join: true };
@@ -38,21 +38,6 @@ function apply() {
   document.getElementById("b-join").setAttribute("aria-pressed", String(prefs.join));
   document.getElementById("join-card").hidden = !(prefs.join && joinCode);
   renderer.scroll();
-  fitWhole();
-}
-// Subtitle mode (theme "transparent"): show only the newest sentences that fit completely, like YouTube does,
-// so the box of an older sentence is never cut off at the top edge.
-function fitWhole() {
-  const lines = [...capsEl.children];
-  if (prefs.theme !== "transparent") { lines.forEach((l) => (l.hidden = false)); return; }
-  const room = Math.min(parseFloat(getComputedStyle(capsEl).maxHeight) || Infinity, capsEl.parentElement.clientHeight);
-  let used = 0;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    lines[i].hidden = false;
-    const h = lines[i].offsetHeight + parseFloat(getComputedStyle(lines[i]).marginBottom || 0);
-    if (i < lines.length - 1 && used + h > room + 1) { for (let j = i; j >= 0; j--) lines[j].hidden = true; break; }
-    used += h;
-  }
 }
 function showJoinCode(code) {
   if (!code || code === joinCode) return;
@@ -109,7 +94,7 @@ if (!sid) {
   CaptionFeed.connect(sid, {
     onConnection(ok) { if (!ok) hint.textContent = "Reconnecting…"; else if (!capsEl.children.length) hint.textContent = "Waiting for captions…"; },
     onEvent(ev) {
-      if (renderer.apply(ev)) { activity(); updateEmpty(); fitWhole(); if (capsEl.children.length) hint.textContent = ""; }
+      if (renderer.apply(ev)) { activity(); updateEmpty(); if (capsEl.children.length) hint.textContent = ""; }
       else if (ev.type === "status" && ev.state === "loading") hint.textContent = ev.message || "Loading model…";
       else if (ev.type === "ended") hint.textContent = "The session has ended.";
       if (ev.type === "snapshot" && ev.status?.state === "loading") hint.textContent = ev.status.message || "";
