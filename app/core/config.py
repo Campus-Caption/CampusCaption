@@ -37,11 +37,11 @@ class Settings(BaseSettings):
     environment: str = "development"  # development | production
 
     # Shared secret for the lecturer controls (start / settings / clear / end / export / microphone stream).
-    # Empty = no protection, fine on 127.0.0.1 only. Set it whenever other people can reach the server.
+    # Optional. Empty = no password: anyone who can reach the server can control the captions.
     lecturer_secret: str = ""
 
     # --- Network (python main.py) -----------------------------------------------
-    # 127.0.0.1 = only this computer. 0.0.0.0 = students' phones on the same network can join (needs LECTURER_SECRET).
+    # 127.0.0.1 = only this computer. 0.0.0.0 = students' phones on the same network can join.
     host: str = "127.0.0.1"
     port: int = 8080
     # Address students open (join link and QR code), e.g. http://192.168.1.20:8080. Empty = detected automatically.
@@ -68,14 +68,6 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
-
-    def bind_error(self) -> str | None:
-        """Why the server must not start with these settings: reachable from the network but unprotected."""
-        if is_loopback(self.host) or self.lecturer_secret:
-            return None
-        return (f"HOST={self.host} lets other devices reach this server, but LECTURER_SECRET is empty, so anyone "
-                "on the network could start, change and end the captions. Set LECTURER_SECRET in .env, "
-                "or use HOST=127.0.0.1.")
 
     def public_base_url(self) -> str:
         """Base address for the students' join link, without a trailing slash. Empty if only this computer can

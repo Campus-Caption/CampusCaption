@@ -126,12 +126,12 @@ def make(**kw):
     return Settings(_env_file=None, **kw)
 
 
-def test_server_refuses_the_network_without_a_lecturer_password():
-    assert make(host="0.0.0.0", lecturer_secret="").bind_error()
-    assert make(host="192.168.1.7", lecturer_secret="").bind_error()
-    assert make(host="0.0.0.0", lecturer_secret="x").bind_error() is None
-    for local in ("127.0.0.1", "localhost", "::1"):
-        assert make(host=local, lecturer_secret="").bind_error() is None
+def test_the_network_works_without_a_lecturer_password(client, monkeypatch):
+    """The password is optional: HOST=0.0.0.0 with no LECTURER_SECRET starts, and the console needs no password."""
+    monkeypatch.setattr(get_settings(), "lecturer_secret", "", raising=False)
+    assert not hasattr(make(host="0.0.0.0", lecturer_secret=""), "bind_error")
+    assert client.get("/api/captions/engines").json()["auth_required"] is False
+    assert client.post("/api/captions/session").status_code == 200
 
 
 def test_public_base_url(monkeypatch):

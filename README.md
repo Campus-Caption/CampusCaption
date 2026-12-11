@@ -10,10 +10,10 @@ Speech recognition runs only on local models: audio never leaves this computer.
 | Whisper large-v3-turbo / small | 99 languages | GPU recommended for turbo |
 | Mistral Voxtral Mini 4B Realtime | best accuracy | NVIDIA GPU (~16 GB), `pip install -r requirements-voxtral.txt`, ~9 GB download from Hugging Face |
 
-**Lecturer password.** Set `LECTURER_SECRET` in `.env` whenever other people can reach the server. Then starting,
-changing, clearing, exporting and ending captions (and streaming the microphone) need that password; the console asks
-for it once per browser tab. Viewers (overlay, caption feed) never need it. If it is empty, anyone who can reach the
-server can control captions, so only leave it empty on your own machine (127.0.0.1).
+**Lecturer password (optional).** With `LECTURER_SECRET` set in `.env`, starting, changing, clearing, exporting and
+ending captions (and streaming the microphone) need that password; the console asks for it once per browser tab.
+Viewers (overlay, caption feed, phones) never need it. If it is empty, there is no password: anyone who can reach the
+server can control the captions.
 
 **No audio on disk.** Audio only lives in RAM. `tests/test_no_audio_on_disk.py` streams audio through the whole
 pipeline and fails if any file is written or any audio shows up in the logs.
@@ -33,8 +33,7 @@ Manual start: `pip install -r requirements.txt` then `python main.py`. Docker: `
 Students can follow the captions on their own phones, with no app and no account. They can choose the text size
 and colours. A student who joins late sees the last 100 words and can scroll back through the last 500.
 
-1. In `.env` set `HOST=0.0.0.0` and a `LECTURER_SECRET` (the server refuses to listen on the network without one),
-   then restart. Windows asks once whether to allow Python through the firewall: allow it for private networks.
+1. In `.env` set `HOST=0.0.0.0` (and optionally a `LECTURER_SECRET`), then restart. Windows asks once whether to allow Python through the firewall: allow it for private networks.
 2. In the console, **Share with students** shows a room code (e.g. `K7P-42Q`) and a QR code. The caption screen
    on the projector shows them in a corner too (press `j` to hide it).
 3. Students scan the QR code, or open `http://<this computer>:8080/watch` and type the code.

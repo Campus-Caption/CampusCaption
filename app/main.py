@@ -22,10 +22,6 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    if not settings.lecturer_secret:
-        logging.getLogger("campuscaption").warning(
-            "LECTURER_SECRET is not set: anyone who can reach this server can start, change and end captions. "
-            "Set it in .env before exposing the server beyond this machine.")
     base = settings.public_base_url()
     if base:
         logging.getLogger("campuscaption").info("Students join at %s/watch", base)
