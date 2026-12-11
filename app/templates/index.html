@@ -15,25 +15,21 @@
   <div class="page">
     <header class="top">
       <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>CampusCaption</span>
-      <p class="onair" id="state-chip" aria-live="polite">
-        <span class="lamp" aria-hidden="true"></span>
-        <span id="state-text">Off</span>
-        <time id="clock" hidden>0:00</time>
-      </p>
-    </header>
-
-    <div class="toolbar">
-      <!-- Projector: available right away; the first click creates the session if there is none yet -->
-      <div class="projector" role="group" aria-label="Caption screen for the projector">
-        <a id="overlay-link" class="primary" href="/overlay" target="_blank" rel="noopener">Open caption screen</a>
-        <button id="copy-link" type="button" class="link-btn">Copy link</button>
-        <a id="overlay-app" class="link-btn dl" href="/api/captions/overlay/download" download hidden
-           title="A transparent caption window that floats above your slides. Download once, then just run it.">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 19h14"/></svg>Desktop overlay</a>
+      <div class="top-right">
+        <p class="onair" id="state-chip" aria-live="polite">
+          <span class="lamp" aria-hidden="true"></span>
+          <span id="state-text">Off</span>
+          <time id="clock" hidden>0:00</time>
+        </p>
+        <!-- Projector: available right away; the first click creates the session if there is none yet -->
+        <div class="projector" role="group" aria-label="Caption screen for the projector">
+          <a id="overlay-link" class="primary" href="/overlay" target="_blank" rel="noopener">Open caption screen</a>
+          <button id="copy-link" type="button" class="link-btn">Copy link</button>
+        </div>
+        <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
+        <button id="share-students" type="button" class="secondary students" aria-haspopup="dialog">Share with students</button>
       </div>
-      <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
-      <button id="share-students" type="button" class="secondary students" aria-haspopup="dialog">Share with students</button>
-    </div>
+    </header>
 
     <dialog id="share-dialog" class="share" aria-labelledby="share-h">
       <h2 id="share-h">Students follow on their phones</h2>
@@ -57,15 +53,6 @@
     </dialog>
 
     <p id="gate" class="notice info" role="status" hidden></p>
-
-    <!-- Shown instead of the console when another tab already runs it (see Tabs in console.js) -->
-    <section id="elsewhere" class="elsewhere-card" aria-labelledby="elsewhere-h" hidden>
-      <h2 id="elsewhere-h">CampusCaption is already open in another tab</h2>
-      <p>Only one tab can run the captions, so the microphone, the caption screen and the students' phones all follow
-        the same session. Switch to the other tab, or move the console here: the running session comes along, and
-        captions continue in this tab.</p>
-      <button id="take-over" type="button" class="primary">Use this tab instead</button>
-    </section>
 
     <main id="app" hidden>
       <!-- The monitor: exactly what the room sees, plus the one switch that matters -->
