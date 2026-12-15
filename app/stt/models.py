@@ -1,8 +1,9 @@
-"""Loads and caches the local speech models; runs inference on a dedicated thread.
+"""Loads and caches the local speech models; runs inference through one prioritised worker.
 
-One inference thread is shared by all sessions on purpose: CPU inference already uses every core, so
-running two decodes at once only makes both slower. Loading runs on a second thread so a model that is
-still downloading never blocks captions that are already running.
+One inference thread is shared by all sessions on purpose: CPU (or GPU) inference already uses the whole
+device, so running two decodes at once only makes both slower. The queue in front of it puts finished sentences
+before live previews (see scheduler.py). Loading runs on a second thread so a model that is still downloading
+never blocks captions that are already running.
 """
 from __future__ import annotations
 
@@ -14,12 +15,14 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Hashable
 
 import numpy as np
 
 from app.core.config import Settings
+from app.stt.device import sherpa_provider
 from app.stt.engines.base import BatchEngine
+from app.stt.scheduler import InferenceScheduler, Kind
 
 log = logging.getLogger("campuscaption.stt")
 
@@ -65,7 +68,8 @@ def _parakeet_factory(cfg: Settings, key: str, progress) -> BatchEngine:
     override = os.environ.get("STT_PARAKEET_DIR")
     folder = Path(override) if override else parakeet.ensure_model(Path(cfg.stt_model_dir), progress)
     progress(0.98, "Starting model")
-    return parakeet.ParakeetEngine(folder, cfg.resolved_threads)
+    return parakeet.ParakeetEngine(folder, cfg.resolved_threads, sherpa_provider(cfg.stt_device),
+                                   strict=cfg.stt_device == "cuda")
 
 
 def _nemotron_factory(cfg: Settings, key: str, progress) -> BatchEngine:
@@ -74,7 +78,8 @@ def _nemotron_factory(cfg: Settings, key: str, progress) -> BatchEngine:
     override = os.environ.get("STT_NEMOTRON_DIR")
     folder = Path(override) if override else nemotron.ensure_model(Path(cfg.stt_model_dir), progress)
     progress(0.98, "Starting model")
-    return nemotron.NemotronEngine(folder, cfg.resolved_threads)
+    return nemotron.NemotronEngine(folder, cfg.resolved_threads, sherpa_provider(cfg.stt_device),
+                                   strict=cfg.stt_device == "cuda")
 
 
 def _voxtral_factory(cfg: Settings, key: str, progress) -> BatchEngine:
@@ -116,7 +121,7 @@ class LocalModels:
     def __init__(self, cfg: Settings) -> None:
         self._cfg = cfg
         self._entries = {k: _Entry() for k in LOCAL_MODELS}
-        self._infer = ThreadPoolExecutor(1, thread_name_prefix="stt-infer")
+        self._infer = InferenceScheduler("stt-infer")
         self._load = ThreadPoolExecutor(1, thread_name_prefix="stt-load")
         self._lock = threading.Lock()
         os.environ.setdefault("HF_HOME", str(Path(cfg.stt_model_dir) / "hf"))
@@ -195,10 +200,13 @@ class LocalModels:
         task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
 
     # ------------------------------------------------------------------ inference
-    async def transcribe(self, key: str, audio: np.ndarray, language: str | None) -> str:
+    async def transcribe(self, key: str, audio: np.ndarray, language: str | None, kind: Kind = "final",
+                         lane: Hashable | None = None) -> str:
+        """`kind` "partial" is a live preview (lower priority, only the newest per `lane` is kept);
+        `lane` identifies one microphone of one session."""
         engine = await self.ensure(key)
-        return await asyncio.get_running_loop().run_in_executor(self._infer, engine.transcribe, audio, language)
+        return await asyncio.wrap_future(self._infer.submit(engine, audio, language, kind, lane))
 
     def shutdown(self) -> None:
-        self._infer.shutdown(wait=False, cancel_futures=True)
+        self._infer.shutdown()
         self._load.shutdown(wait=False, cancel_futures=True)

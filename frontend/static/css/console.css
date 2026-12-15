@@ -51,9 +51,30 @@ h2 { margin: 0; font-size: 1.1875rem; line-height: 1.3; letter-spacing: -.015em;
 .strip { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
 .strip + .strip { margin-top: .9rem; }
 .strip .meter { grid-column: 1 / -1; height: 3px; background: var(--control); }
-.meter i { display: block; height: 100%; background: var(--speaker-1); width: 0; }
-#meter-2 { background: var(--speaker-2); }
-#remove-mic { grid-column: 2; justify-self: end; }
+.meter i { display: block; height: 100%; background: var(--sc, var(--speaker-1)); width: 0; }
+.strip .clean { grid-column: 1 / -1; margin-top: .25rem; font-weight: 500; }
+.mic-remove { grid-column: 2; justify-self: end; }
+.mic-remove:disabled { display: none; }  /* only the last extra microphone can be removed */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* each microphone and each detected speaker keeps the colour of its captions (captions.css, data-color 1-8) */
+:is(.strip, .voices li)[data-color="1"] { --sc: var(--speaker-1, #ff0350); }
+:is(.strip, .voices li)[data-color="2"] { --sc: var(--speaker-2, #d4d4d4); }
+:is(.strip, .voices li)[data-color="3"] { --sc: var(--speaker-3, #4fc3f7); }
+:is(.strip, .voices li)[data-color="4"] { --sc: var(--speaker-4, #ffd54f); }
+:is(.strip, .voices li)[data-color="5"] { --sc: var(--speaker-5, #81c784); }
+:is(.strip, .voices li)[data-color="6"] { --sc: var(--speaker-6, #ce93d8); }
+:is(.strip, .voices li)[data-color="7"] { --sc: var(--speaker-7, #ff8a65); }
+:is(.strip, .voices li)[data-color="8"] { --sc: var(--speaker-8, #4db6ac); }
+.ch { color: var(--sc); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* speakers told apart by voice: rename or merge */
+.voices { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--divider); }
+.voices h3 { margin: 0 0 .25rem; font-size: 1rem; }
+.voices ul { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.voices li { display: grid; grid-template-columns: .8rem minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .65rem; }
+.voices .chip { width: .8rem; height: .8rem; border-radius: 50%; background: var(--sc); }
+.voices .fixed { grid-column: 2 / -1; font-weight: 600; }
 #add-mic { margin-top: .8rem; }
 .fields { grid-template-columns: minmax(0, 1fr); }
 .field { display: grid; gap: .3rem; min-width: 0; font-size: .875rem; color: var(--secondary); }

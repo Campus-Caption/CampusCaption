@@ -1,0 +1,12 @@
+# NVIDIA GPU for Parakeet / Nemotron through sherpa-onnx (Linux, CUDA 12 + cuDNN 9). Install AFTER
+# requirements.txt:   pip install -r requirements-gpu.txt   then check:   python scripts/check_gpu.py
+# Whisper already uses the GPU with requirements.txt alone. sherpa-onnx publishes these CUDA builds for
+# Linux only; on Windows keep the CPU build (or use Whisper on the GPU).
+--find-links https://k2-fsa.github.io/sherpa/onnx/cuda.html
+sherpa-onnx==2.0.3+cuda12.cudnn9.onnxruntime1.28.2; platform_system == "Linux"
+# CUDA libraries as pip wheels, so no system-wide CUDA toolkit is needed (only the NVIDIA driver)
+nvidia-cuda-runtime-cu12; platform_system == "Linux"
+nvidia-cublas-cu12; platform_system == "Linux"
+nvidia-cudnn-cu12==9.*; platform_system == "Linux"
+nvidia-cufft-cu12; platform_system == "Linux"
+nvidia-curand-cu12; platform_system == "Linux"
