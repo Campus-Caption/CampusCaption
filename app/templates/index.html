@@ -4,120 +4,109 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>CampusCaption Console</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700;800&display=swap" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect y=%223%22 width=%2216%22 height=%224%22 fill=%22%23000000%22/%3E%3Crect y=%229%22 width=%2210%22 height=%224%22 fill=%22%23ff0350%22/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" href="/static/img/campuscaption-logo.png" />
+  <link rel="stylesheet" href="/static/css/theme.css" />
   <link rel="stylesheet" href="/static/css/captions.css" />
   <link rel="stylesheet" href="/static/css/console.css" />
 </head>
 <body data-state="off">
-  <div class="page">
-    <header class="top">
-      <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>CampusCaption</span>
-      <div class="top-right">
+  <header class="top">
+    <div class="identity">
+      <span class="wordmark"><span class="brand-mark" aria-hidden="true"></span>CampusCaption</span>
+      <h1>Lecturer console</h1>
+    </div>
+    <div class="projector" role="group" aria-label="Caption screen for the projector">
+      <a id="overlay-link" class="button" href="/overlay" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#screen"/></svg> Open caption screen</a>
+      <!-- Native transparent desktop bar (tkinter, app/desktop_overlay.py); shown when the server can open it -->
+      <button id="desktop-overlay" type="button" aria-pressed="false" hidden>Desktop overlay</button>
+      <button id="copy-link" type="button">Copy link</button>
+      <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
+      <button id="share-students" type="button" class="students" aria-haspopup="dialog">Share with students</button>
+    </div>
+  </header>
+
+  <dialog id="share-dialog" class="share" aria-labelledby="share-h">
+    <h2 id="share-h">Students follow on their phones</h2>
+    <p class="hint">They scan the QR code, or open the address and type the room code. No app, no account.</p>
+    <div class="share-grid">
+      <img id="share-qr" alt="QR code that opens the captions on a phone" width="220" height="220" />
+      <div class="share-text">
+        <p class="share-label">Room code</p>
+        <p id="share-code" class="share-code"></p>
+        <p class="share-label">Address</p>
+        <p class="share-url"><a id="share-url" href="#" target="_blank" rel="noopener"></a></p>
+        <button id="share-copy" type="button">Copy link</button>
+      </div>
+    </div>
+    <p id="share-warn" class="notice error" hidden>
+      Phones can't reach this computer yet. Set <code>HOST=0.0.0.0</code> in
+      <code>.env</code> and restart, or set <code>PUBLIC_URL</code> to the address students can open.
+    </p>
+    <p class="hint">Late arrivals see the last 100 words and can scroll back through the last 500. <b>Clear screen</b> and <b>End session</b> remove the text on the phones too.</p>
+    <form method="dialog" class="share-foot"><button type="submit" class="primary">Done</button></form>
+  </dialog>
+
+  <p id="gate" class="notice info" role="status" hidden></p>
+
+
+  <main id="app" hidden>
+    <section class="monitor" aria-labelledby="monitor-h">
+      <header class="monitor-head">
+        <h2 id="monitor-h">Live transcript</h2>
         <p class="onair" id="state-chip" aria-live="polite">
           <span class="lamp" aria-hidden="true"></span>
           <span id="state-text">Off</span>
           <time id="clock" hidden>0:00</time>
         </p>
-        <!-- Projector: available right away; the first click creates the session if there is none yet -->
-        <div class="projector" role="group" aria-label="Caption screen for the projector">
-          <a id="overlay-link" class="primary" href="/overlay" target="_blank" rel="noopener">Open caption screen</a>
-          <button id="copy-link" type="button" class="link-btn">Copy link</button>
-        </div>
-        <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
-        <button id="share-students" type="button" class="secondary students" aria-haspopup="dialog">Share with students</button>
-      </div>
-    </header>
-
-    <dialog id="share-dialog" class="share" aria-labelledby="share-h">
-      <h2 id="share-h">Students follow on their phones</h2>
-      <p class="hint">They scan the QR code, or open the address and type the room code. No app, no account.</p>
-      <div class="share-grid">
-        <img id="share-qr" alt="QR code that opens the captions on a phone" width="220" height="220" />
-        <div class="share-text">
-          <p class="share-label">Room code</p>
-          <p id="share-code" class="share-code"></p>
-          <p class="share-label">Address</p>
-          <p class="share-url"><a id="share-url" href="#" target="_blank" rel="noopener"></a></p>
-          <button id="share-copy" type="button" class="secondary">Copy link</button>
+      </header>
+      <div id="preview" class="preview cap-box">
+        <div id="caps" class="cap-scroll" aria-live="polite"></div>
+        <div class="preview-empty">
+          <svg class="empty-icon" aria-hidden="true"><use href="/static/img/interface.svg#captions"/></svg>
+          <p>Waiting for captions</p>
+          <span class="start-hint">Start captions, then speak into your microphone.</span>
         </div>
       </div>
-      <p id="share-warn" class="notice error" hidden>
-        Phones can't reach this computer yet. Set <code>HOST=0.0.0.0</code> and <code>LECTURER_SECRET</code> in
-        <code>.env</code> and restart, or set <code>PUBLIC_URL</code> to the address students can open.
-      </p>
-      <p class="hint">Late arrivals can scroll back to the start. <b>Clear screen</b> and <b>End session</b> remove the text on the phones too.</p>
-      <form method="dialog" class="share-foot"><button type="submit" class="primary">Done</button></form>
-    </dialog>
-
-    <p id="gate" class="notice info" role="status" hidden></p>
-
-    <!-- End-of-lecture report: filled by console.js when a session ends -->
-    <section id="report" class="report" aria-labelledby="report-h" tabindex="-1" hidden>
-      <div class="report-head">
-        <h2 id="report-h">Lecture analysis</h2>
-        <div class="report-actions" id="report-actions" hidden>
-          <button id="dl-analysis" type="button" class="primary">Download analysis (.md)</button>
-          <button id="dl-transcript" type="button" class="secondary">Download transcript (.txt)</button>
-          <button id="close-report" type="button" class="link-btn">Close</button>
-        </div>
+      <progress id="progress" max="1" value="0" aria-label="Model loading progress" hidden></progress>
+      <div class="feedback" aria-live="polite"><p id="state-detail"></p></div>
+      <p id="stats" class="stats"></p>
+      <div class="controls">
+        <button id="power" type="button" class="primary power off" aria-pressed="false">
+          <svg class="icon play" aria-hidden="true"><use href="/static/img/interface.svg#play"/></svg><svg class="icon stop" aria-hidden="true"><use href="/static/img/interface.svg#stop"/></svg><span id="power-label">Start captions</span>
+        </button>
+        <button id="clear" type="button" class="quiet">Clear screen</button>
       </div>
-      <div id="report-body" aria-live="polite"></div>
     </section>
 
-    <main id="app" hidden>
-      <!-- The monitor: exactly what the room sees, plus the one switch that matters -->
-      <section class="monitor" aria-label="Caption monitor">
-        <div class="tally" aria-hidden="true"></div>
-        <div id="preview" class="preview cap-box">
-          <div id="caps" class="cap-scroll" aria-live="polite"></div>
-          <p class="preview-empty">Press <b>Start captions</b> and speak. Captions appear here exactly as on the projector.</p>
-        </div>
-        <progress id="progress" max="1" value="0" hidden></progress>
-        <div class="controls">
-          <button id="power" type="button" class="power off" aria-pressed="false">
-            <span class="dot" aria-hidden="true"></span><span id="power-label">Start captions</span>
-          </button>
-          <button id="clear" type="button" class="quiet">Clear screen</button>
-          <p id="state-detail" class="detail"></p>
-          <p id="stats" class="stats"></p>
-        </div>
-      </section>
-
-      <!-- Microphones: channel strips -->
-      <section class="block" id="mics" aria-labelledby="mics-h">
-        <div class="block-head">
-          <h2 id="mics-h">Microphones</h2>
-          <p class="hint">With several microphones, each one is captioned on its own and labelled on screen.
-            Give a microphone a name (e.g. Lecturer) to show that name next to its captions.</p>
-        </div>
-
+    <div class="settings" role="region" aria-label="Session settings" tabindex="0">
+      <section id="mics" aria-labelledby="mics-h">
+        <h2 id="mics-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#mic"/></svg> Microphones</h2>
+        <p class="hint">Each microphone is captioned on its own. Give it a name (e.g. Lecturer) to show that name next to its captions.</p>
         <div id="mic-list"></div>
         <template id="mic-row-tpl">
           <div class="strip">
-            <span class="ch" aria-hidden="true"></span>
-            <label class="sel"><span class="sr-only">device</span><select class="mic-dev"></select></label>
-            <label class="name"><span class="sr-only">label</span><input class="mic-label" type="text" maxlength="24" /></label>
+            <label class="field"><span aria-hidden="true">Microphone <span class="ch"></span></span><span class="sr-only">device</span>
+              <select class="mic-dev"><option value="">Default microphone</option></select>
+            </label>
+            <label class="field"><span aria-hidden="true">Speaker name</span><span class="sr-only">name</span>
+              <input class="mic-label" type="text" maxlength="24" />
+            </label>
             <div class="meter" role="img"><i></i></div>
-            <button type="button" class="strip-end x mic-remove">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-            </button>
-            <label class="clean"><input class="mic-clean" type="checkbox" checked />
-              <span>Noise suppression and automatic volume <span class="hint">(turn off for a clip-on microphone)</span></span></label>
+            <label class="check clean"><input class="mic-clean" type="checkbox" checked />
+              <span>Noise suppression and automatic volume
+                <span class="hint">Turn off for a clip-on microphone.</span>
+              </span>
+            </label>
+            <button type="button" class="quiet mic-remove">Remove</button>
           </div>
         </template>
-
-        <button id="add-mic" type="button" class="add">Add a microphone</button>
+        <button id="add-mic" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#plus"/></svg> Add a microphone</button>
         <p class="hint warn" id="mic-hint"></p>
-
-        <label class="check" id="diarize-row">
-          <input id="diarize" type="checkbox" checked />
+        <label class="check" id="diarize-row"><input id="diarize" type="checkbox" checked />
           <span>Detect who is speaking on microphones without a name
-            <span class="hint" id="diarize-hint"></span></span>
+            <span class="hint" id="diarize-hint"></span>
+          </span>
         </label>
-
         <div class="voices" id="voices" hidden>
           <h3 id="voices-h">Speakers</h3>
           <p class="hint">Told apart by their voices. Give a speaker a name, or merge two entries that are the same
@@ -126,14 +115,10 @@
         </div>
       </section>
 
-      <!-- Recognition -->
-      <section class="block" id="recognition" aria-labelledby="rec-h">
-        <div class="block-head">
-          <h2 id="rec-h">Recognition</h2>
-          <p class="hint" id="model-hint"></p>
-        </div>
+      <section id="recognition" aria-labelledby="rec-h">
+        <h2 id="rec-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#settings"/></svg> Recognition</h2>
         <div class="fields">
-          <label class="field wide">Speech model
+          <label class="field">Speech model
             <select id="local-model"></select>
           </label>
           <label class="field">Spoken language
@@ -149,37 +134,28 @@
             </select>
           </label>
         </div>
+        <p class="hint" id="model-hint"></p>
         <label class="check"><input id="polish" type="checkbox" />
           <span>Tidy sentences with Claude
-            <span class="hint">Fixes punctuation after recognition. It only sees text, never audio.</span>
+            <span class="hint">Fixes punctuation after recognition.</span>
           </span>
         </label>
         <p id="polish-hint" class="hint"></p>
       </section>
 
-      <!-- End of lecture: transcript, AI analysis, end session -->
-      <section class="block" id="output" aria-labelledby="out-h">
-        <div class="block-head">
-          <h2 id="out-h">End of lecture</h2>
-          <p class="hint output-empty">Available once captions have started.</p>
-        </div>
-        <label class="check" id="analyse-row"><input id="analyse" type="checkbox" checked />
-          <span>Analyse the lecture with Claude when I end the session
-            <span class="hint" id="analyse-hint">Summary, where students may get lost, open audience questions, likely caption errors and review questions.</span>
-          </span>
-        </label>
-        <p class="hint" id="analyse-privacy"></p>
+      <section id="output" aria-labelledby="out-h">
+        <h2 id="out-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#report"/></svg> End of lecture</h2>
         <div id="share" hidden>
           <div class="actions">
-            <button id="export" type="button" class="secondary">Download transcript (.txt)</button>
-            <button id="end" type="button" class="danger">End session</button>
+            <button id="export" type="button">Download transcript (.txt)</button>
+            <button id="end" type="button">End session</button>
           </div>
         </div>
       </section>
-    </main>
-  </div>
+    </div>
+  </main>
+
   <script src="/static/js/captions-view.js"></script>
-  <script src="/static/js/report.js"></script>
   <script src="/static/js/console.js"></script>
 </body>
 </html>

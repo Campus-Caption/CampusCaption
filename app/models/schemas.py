@@ -32,3 +32,11 @@ class VoiceRename(BaseModel):
 
 class VoiceMerge(BaseModel):
     into: int
+
+
+class DesktopOverlayOptions(BaseModel):
+    theme: str | None = Field(None, pattern=r"^(transparent|dark|light|contrast)$")
+    size: int | None = Field(None, ge=16, le=160)
+    lines: int | None = Field(None, ge=1, le=5)
+
+

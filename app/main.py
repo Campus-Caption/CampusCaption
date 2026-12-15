@@ -11,6 +11,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.api.routes import captions, health
 from app.core.config import get_settings
+from app.desktop_overlay import DesktopOverlayManager
 from app.stt.manager import SessionManager
 
 BASE = Path(__file__).resolve().parent
@@ -22,18 +23,16 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    if not settings.lecturer_secret:
-        logging.getLogger("campuscaption").warning(
-            "LECTURER_SECRET is not set: anyone who can reach this server can start, change and end captions. "
-            "Set it in .env before exposing the server beyond this machine.")
     base = settings.public_base_url()
     if base:
         logging.getLogger("campuscaption").info("Students join at %s/watch", base)
     app.state.captions = SessionManager(get_settings())
     app.state.captions.start()
+    app.state.desktop_overlay = DesktopOverlayManager()
     try:
         yield
     finally:
+        await app.state.desktop_overlay.close()
         await app.state.captions.close()
 
 

@@ -10,17 +10,10 @@ Speech recognition runs only on local models: audio never leaves this computer.
 | Whisper large-v3-turbo / small | 99 languages | GPU recommended for turbo |
 | Mistral Voxtral Mini 4B Realtime | best accuracy | NVIDIA GPU (~16 GB), `pip install -r requirements-voxtral.txt`, ~9 GB download from Hugging Face |
 
-**Lecturer password.** Set `LECTURER_SECRET` in `.env` whenever other people can reach the server. Then starting,
-changing, clearing, exporting and ending captions (and streaming the microphone) need that password; the console asks
-for it once per browser tab. Viewers (overlay, caption feed) never need it. If it is empty, anyone who can reach the
-server can control captions, so only leave it empty on your own machine (127.0.0.1).
-
-**Lecture analysis.** With `ANTHROPIC_API_KEY` set, ending a session sends the transcript (text only) once to
-Claude (`CLAUDE_ANALYSIS_MODEL`, default Claude Opus 5.5). The professor gets a report: summary, topic timeline,
-where students may get lost, open audience questions, key terms, likely caption errors, review questions and ideas
-for the next lecture, plus exact numbers (duration, speaking pace, questions). It can be switched off in the
-console, is downloadable as Markdown, and is not stored on the server. Clear this with your data protection
-officer before using it with real lectures.
+**Lecturer password (optional).** With `LECTURER_SECRET` set in `.env`, starting, changing, clearing, exporting and
+ending captions (and streaming the microphone) need that password; the console asks for it once per browser tab.
+Viewers (overlay, caption feed, phones) never need it. If it is empty, there is no password: anyone who can reach the
+server can control the captions.
 
 **No audio on disk.** Audio only lives in RAM. `tests/test_no_audio_on_disk.py` streams audio through the whole
 pipeline and fails if any file is written or any audio shows up in the logs.
@@ -33,15 +26,14 @@ pipeline and fails if any file is written or any audio shows up in the logs.
    `run.bat` downloads the Parakeet model (~465 MB) once during setup and loads it at startup, so the first caption is instant.
 4. **Open overlay** shows the captions for the beamer.
 
-Manual start: `pip install -r requirements-local.txt` then `python main.py`. Docker: `docker compose up --build`.
+Manual start: `pip install -r requirements.txt` then `python main.py`. Docker: `docker compose up --build`.
 
 ## Students on their phones
 
 Students can follow the captions on their own phones, with no app and no account. They can choose the text size
-and colours, and scroll back to the start of the lecture.
+and colours. A student who joins late sees the last 100 words and can scroll back through the last 500.
 
-1. In `.env` set `HOST=0.0.0.0` and a `LECTURER_SECRET` (the server refuses to listen on the network without one),
-   then restart. Windows asks once whether to allow Python through the firewall: allow it for private networks.
+1. In `.env` set `HOST=0.0.0.0` (and optionally a `LECTURER_SECRET`), then restart. Windows asks once whether to allow Python through the firewall: allow it for private networks.
 2. In the console, **Share with students** shows a room code (e.g. `K7P-42Q`) and a QR code. The caption screen
    on the projector shows them in a corner too (press `j` to hide it).
 3. Students scan the QR code, or open `http://<this computer>:8080/watch` and type the code.
@@ -69,7 +61,7 @@ microphone is enough to tell the lecturer and the students asking questions apar
   downloaded once, ~0.1 s per sentence on a CPU), which is compared with the voices heard so far in the session.
 - **Correct it live:** under **Microphones → Speakers** the lecturer can give a speaker a name ("Speaker 2" → "Anna")
   or merge two entries that are the same person. The change applies to everything already captioned, on every
-  screen, in the transcript and in the lecture analysis.
+  screen and in the transcript.
 - **Limits:** a sentence gets one speaker, so two people talking without a pause between them share a label. Very
   short replies ("Ja.", "Okay.") are given to the closest voice instead of starting a new one. A live line shows
   its speaker once about 1.5 s of it has been heard.
@@ -78,7 +70,7 @@ microphone is enough to tell the lecturer and the students asking questions apar
 - **Privacy:** voiceprints are biometric data. They exist only in the server's memory, are never written to disk,
   logged or sent to viewers, and are deleted with the session (`tests/test_no_audio_on_disk.py` also checks this
   with speaker detection on). Lecturers can switch detection off in the console, admins with `STT_DIARIZATION=false`.
-  Clear its use with your data protection officer, as with the lecture analysis.
+  Clear its use with your data protection officer.
 
 ## Lecture server with an NVIDIA GPU
 
@@ -88,7 +80,7 @@ decodes their sentences together in one batch.
 
 1. **Virtual machine:** the GPU must be passed through to the VM (PCIe passthrough or vGPU). Check with `nvidia-smi`
    inside the VM.
-2. **Parakeet / Nemotron on Linux:** `pip install -r requirements-local.txt -r requirements-gpu.txt`. Whisper uses the
+2. **Parakeet / Nemotron on Linux:** `pip install -r requirements.txt -r requirements-gpu.txt`. Whisper uses the
    GPU without this. With 8 GB of VRAM, Parakeet, Nemotron and Whisper fit; Voxtral (~16 GB) does not.
 3. Run `python scripts/check_gpu.py`: it says whether the GPU is used and times one decode on GPU and CPU.
 4. In `.env` set `ENVIRONMENT=production` (no auto-restart when files change) and keep `STT_DEVICE=auto`, or set
@@ -110,7 +102,7 @@ show) and **sentence done** (pause until the finished sentence shows). The knobs
 - `scripts/stt_smoke.py` - run a WAV through a real local model and report speed
 - `scripts/check_gpu.py` - can the models use the NVIDIA GPU, and how fast is it
 - `scripts/diarize_smoke.py` - which speaker said each sentence of a WAV (to tune speaker detection)
-- `tests/` - `pip install -r requirements-dev.txt && pytest`
+- `tests/` - `pip install -r requirements.txt && pytest`
 
 ## How we work
 

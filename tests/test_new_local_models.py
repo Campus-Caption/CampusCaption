@@ -55,9 +55,7 @@ def _fake_archive(folder: str, files) -> bytes:
     return buf.getvalue()
 
 
-def test_nemotron_download_unpacks_only_model_files(tmp_path, monkeypatch):
-    blob = _fake_archive(nemotron.FOLDER, nemotron.FILES)
-
+def _mock_download(monkeypatch, blob):
     class Resp:
         headers = {"content-length": str(len(blob))}
         def raise_for_status(self): pass
@@ -67,14 +65,40 @@ def test_nemotron_download_unpacks_only_model_files(tmp_path, monkeypatch):
 
     seen = {}
     monkeypatch.setattr(parakeet.httpx, "stream", lambda m, url, **kw: seen.setdefault("url", url) and Resp())
-    folder = nemotron.ensure_model(tmp_path)
-    assert seen["url"] == nemotron.ARCHIVE_URL and "github.com/k2-fsa/sherpa-onnx" in seen["url"]
-    assert sorted(p.name for p in folder.iterdir()) == sorted(nemotron.FILES)
+    return seen
+
+
+@pytest.mark.parametrize("model", [nemotron, parakeet])
+def test_download_unpacks_only_model_files_with_short_paths(tmp_path, monkeypatch, model):
+    seen = _mock_download(monkeypatch, _fake_archive(model.FOLDER, model.FILES))
+    expected = tmp_path / model.FOLDER
+    ready = parakeet.model_ready
+
+    def check_paths(folder, files):
+        # A long checkout can fit the installed model but exceed Windows MAX_PATH
+        # if the release name occurs twice during extraction.
+        assert len(str(folder.absolute())) <= len(str(expected.absolute()))
+        return ready(folder, files)
+
+    monkeypatch.setattr(parakeet, "model_ready", check_paths)
+    folder = model.ensure_model(tmp_path)
+    assert folder == expected
+    assert seen["url"] == model.ARCHIVE_URL and "github.com/k2-fsa/sherpa-onnx" in seen["url"]
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == {f: b"x" * 10 for f in model.FILES}
     assert not list(tmp_path.rglob("*.wav")), "sample recordings must never be unpacked"
-    assert not list(tmp_path.glob("*.part")) and not list(tmp_path.glob("*.tmp"))
+    assert list(tmp_path.iterdir()) == [folder]
     # second call: already there, no download
     monkeypatch.setattr(parakeet.httpx, "stream", lambda *a, **k: pytest.fail("downloaded twice"))
-    assert nemotron.ensure_model(tmp_path) == folder
+    assert model.ensure_model(tmp_path) == folder
+
+
+def test_incomplete_model_download_is_cleaned_up_and_can_retry(tmp_path, monkeypatch):
+    _mock_download(monkeypatch, _fake_archive(nemotron.FOLDER, nemotron.FILES[:-1]))
+    with pytest.raises(RuntimeError, match="missing expected files"):
+        nemotron.ensure_model(tmp_path)
+    assert not list(tmp_path.iterdir())
+    _mock_download(monkeypatch, _fake_archive(nemotron.FOLDER, nemotron.FILES))
+    assert nemotron.ensure_model(tmp_path) == tmp_path / nemotron.FOLDER
 
 
 class _FakeOnline:
