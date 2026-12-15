@@ -26,43 +26,9 @@ class FakeEngine:
         return " ".join(words).capitalize() + ("." if n >= len(SENTENCE) else "")
 
 
-def speech(seconds: float, amp: float = 0.3, sr: int = 16000, hz: float = 220) -> np.ndarray:
-    """A tone that the VAD stand-ins take for speech. `hz` stands for the voice (see FakeSpeakerModel)."""
+def speech(seconds: float, amp: float = 0.3, sr: int = 16000) -> np.ndarray:
     t = np.arange(int(seconds * sr)) / sr
-    return (amp * np.sin(2 * np.pi * hz * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))).astype(np.float32)
-
-
-def fake_voiceprint(audio: np.ndarray) -> np.ndarray | None:
-    """Deterministic stand-in for a speaker embedding: the tone's pitch decides the "voice"."""
-    if len(audio) < 8000:
-        return None
-    spectrum = np.abs(np.fft.rfft(audio))
-    hz = int(np.argmax(spectrum)) * 16000 / len(audio)
-    v = np.random.default_rng(int(round(hz / 10))).standard_normal(64).astype(np.float32)
-    return v / np.linalg.norm(v)
-
-
-class FakeSpeakerModel:
-    """Replaces SessionManager.speakers: always ready, no model file."""
-
-    state = "ready"
-    ready = True
-
-    def __init__(self):
-        self.calls = 0
-
-    def status(self):
-        return {"state": "ready", "available": True, "reason": ""}
-
-    def warm(self):
-        pass
-
-    def shutdown(self):
-        pass
-
-    async def embed(self, audio):
-        self.calls += 1
-        return fake_voiceprint(audio)
+    return (amp * np.sin(2 * np.pi * 220 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))).astype(np.float32)
 
 
 def silence(seconds: float, sr: int = 16000) -> np.ndarray:

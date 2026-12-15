@@ -8,16 +8,12 @@ License of the weights: NVIDIA Open Model License.
 """
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
 import numpy as np
 
-from app.stt.device import probe
 from app.stt.engines.parakeet import Progress, download_archive
 from app.stt.types import SAMPLE_RATE
-
-log = logging.getLogger("campuscaption.stt")
 
 FOLDER = "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
 ARCHIVE_URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{FOLDER}.tar.bz2"
@@ -33,35 +29,19 @@ def ensure_model(model_dir: Path, progress: Progress | None = None, url: str = A
 
 
 class NemotronEngine:
-    def __init__(self, folder: Path, threads: int, provider: str = "cpu", strict: bool = False) -> None:
-        """`provider` "cuda" runs on the NVIDIA GPU, with the same fallback rules as ParakeetEngine."""
-        self._folder, self._threads = folder, threads
-        self._rec = self._make(provider)
-        if provider == "cuda":
-            try:
-                probe(lambda: self.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), None), "nemotron")
-            except Exception as exc:
-                if strict:
-                    raise RuntimeError(f"GPU failed for Nemotron ({exc})") from exc
-                log.warning("GPU unavailable for Nemotron (%s) - falling back to CPU", exc)
-                provider = "cpu"
-                self._rec = self._make(provider)
-        self.provider = provider
-        self.label = f"Nemotron 3.5 ASR Streaming 0.6B ({'GPU' if provider == 'cuda' else 'CPU'})"
-        log.info("Loaded %s", self.label)
+    label = "Nemotron 3.5 ASR Streaming 0.6B"
 
-    def _make(self, provider: str):
+    def __init__(self, folder: Path, threads: int) -> None:
         import sherpa_onnx
 
-        folder = self._folder
-        return sherpa_onnx.OnlineRecognizer.from_transducer(
+        self._rec = sherpa_onnx.OnlineRecognizer.from_transducer(
             tokens=str(folder / "tokens.txt"),
             encoder=str(folder / "encoder.int8.onnx"),
             decoder=str(folder / "decoder.int8.onnx"),
             joiner=str(folder / "joiner.int8.onnx"),
-            num_threads=self._threads,
+            num_threads=threads,
             sample_rate=SAMPLE_RATE,
-            provider=provider,
+            provider="cpu",
         )
 
     def transcribe(self, audio: np.ndarray, language: str | None) -> str:

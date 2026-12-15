@@ -81,38 +81,27 @@
     <div class="settings" role="region" aria-label="Session settings" tabindex="0">
       <section id="mics" aria-labelledby="mics-h">
         <h2 id="mics-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#mic"/></svg> Microphones</h2>
-        <p class="hint">Each microphone is captioned on its own. Give it a name (e.g. Lecturer) to show that name next to its captions.</p>
-        <div id="mic-list"></div>
-        <template id="mic-row-tpl">
-          <div class="strip">
-            <label class="field"><span aria-hidden="true">Microphone <span class="ch"></span></span><span class="sr-only">device</span>
-              <select class="mic-dev"><option value="">Default microphone</option></select>
-            </label>
-            <label class="field"><span aria-hidden="true">Speaker name</span><span class="sr-only">name</span>
-              <input class="mic-label" type="text" maxlength="24" />
-            </label>
-            <div class="meter" role="img"><i></i></div>
-            <label class="check clean"><input class="mic-clean" type="checkbox" checked />
-              <span>Noise suppression and automatic volume
-                <span class="hint">Turn off for a clip-on microphone.</span>
-              </span>
-            </label>
-            <button type="button" class="quiet mic-remove">Remove</button>
-          </div>
-        </template>
-        <button id="add-mic" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#plus"/></svg> Add a microphone</button>
-        <p class="hint warn" id="mic-hint"></p>
-        <label class="check" id="diarize-row"><input id="diarize" type="checkbox" checked />
-          <span>Detect who is speaking on microphones without a name
-            <span class="hint" id="diarize-hint"></span>
-          </span>
-        </label>
-        <div class="voices" id="voices" hidden>
-          <h3 id="voices-h">Speakers</h3>
-          <p class="hint">Told apart by their voices. Give a speaker a name, or merge two entries that are the same
-            person; it applies to everything already captioned too.</p>
-          <ul id="voice-list" aria-labelledby="voices-h"></ul>
+        <div class="strip" id="mic-row-1">
+          <label class="field">Microphone 1
+            <select id="mic-1"><option value="">Default microphone</option></select>
+          </label>
+          <label class="field">Speaker label
+            <input id="label-1" aria-label="Microphone 1 speaker label" type="text" maxlength="24" value="Lecturer" />
+          </label>
+          <div class="meter" role="img" aria-label="Microphone 1 level"><i id="meter-1"></i></div>
         </div>
+        <div class="strip" id="mic-row-2" hidden>
+          <label class="field">Microphone 2
+            <select id="mic-2"><option value="">Default microphone</option></select>
+          </label>
+          <label class="field">Speaker label
+            <input id="label-2" aria-label="Microphone 2 speaker label" type="text" maxlength="24" value="Audience" />
+          </label>
+          <div class="meter" role="img" aria-label="Microphone 2 level"><i id="meter-2"></i></div>
+          <button id="remove-mic" class="quiet" type="button" aria-label="Remove microphone 2">Remove</button>
+        </div>
+        <button id="add-mic" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#plus"/></svg> Add a second microphone</button>
+        <p class="hint warn" id="mic-hint"></p>
       </section>
 
       <section id="recognition" aria-labelledby="rec-h">
