@@ -13,6 +13,7 @@ const S = {
 };
 const MIC_DEFAULT_LABELS = ["Lecturer", "Audience"];
 const renderer = new CaptionFeed.Renderer($("caps"));
+new ResizeObserver(() => renderer.scroll()).observe($("caps"));
 
 function settings() {
   return {
