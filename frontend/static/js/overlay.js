@@ -1,5 +1,5 @@
 // Caption screen for the projector / students' second screen.
-// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast
+// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast|transparent
 // &controls=0 (hide the buttons)  &hide=8 (fade out after N s without speech, 0 = never)  &off=1 (start hidden)
 const q = new URLSearchParams(location.search);
 const sid = q.get("session");
@@ -8,7 +8,7 @@ const capsEl = document.getElementById("caps");
 const hint = document.getElementById("hint");
 const renderer = new CaptionFeed.Renderer(capsEl);
 new ResizeObserver(() => renderer.scroll()).observe(capsEl);
-const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"]];
+const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"], ["transparent", "Transparent"]];
 const LINES = [1, 2, 3, 4, 5];
 
 let prefs = { size: 40, lines: 3, theme: "dark", on: true };
@@ -33,6 +33,8 @@ function apply() {
   t.setAttribute("aria-pressed", String(prefs.on));
   document.querySelector("#b-lines span").textContent = prefs.lines + (prefs.lines === 1 ? " line" : " lines");
   document.querySelector("#b-theme span").textContent = THEMES.find(([k]) => k === prefs.theme)[1];
+  if (transparentWindow && prefs.theme !== "transparent") closeTransparent();
+  else syncTransparent();
   renderer.scroll();
 }
 const $ = (id) => document.getElementById(id);
@@ -50,7 +52,51 @@ document.addEventListener("fullscreenchange", () => {
   $("b-full").setAttribute("aria-pressed", String(active));
   $("b-full").querySelector("span").textContent = active ? "Exit fullscreen" : "Fullscreen";
 });
+// Browser PiP is opaque on Windows. Mirror only displayed caption text to the local window.
+let transparentWindow = null;
+function syncTransparent() {
+  if (!transparentWindow || transparentWindow.readyState !== WebSocket.OPEN) return;
+  const hidden = stage.matches(".off, .idle, .empty");
+  const text = hidden ? "" : Array.from(capsEl.children).slice(-prefs.lines)
+    .map(line => line.textContent.trim()).join("\n").slice(-8192);
+  transparentWindow.send(JSON.stringify({ text, size: prefs.size, lines: prefs.lines }));
+}
+function closeTransparent() {
+  if (!transparentWindow) return;
+  transparentWindow.close();
+  transparentWindow = null;
+  $("b-pip").querySelector("span").textContent = "Pop-out";
+  $("b-pip").title = "Open captions in a floating window";
+}
+function openTransparent() {
+  if (!sid) { alert("Open the overlay from the lecturer console first."); return; }
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/api/captions/ws/popout/${encodeURIComponent(sid)}`);
+  transparentWindow = ws;
+  $("b-pip").querySelector("span").textContent = "Close pop-out";
+  $("b-pip").title = "Close the floating window";
+  ws.onopen = () => {
+    if (transparentWindow !== ws) return;
+    window.documentPictureInPicture?.window?.close();
+    syncTransparent();
+  };
+  ws.onclose = (event) => {
+    if (transparentWindow !== ws) return;
+    closeTransparent();
+    if (event.code === 4429) {
+      alert("Close the existing transparent window first.");
+    } else if (event.code !== 1000) {
+      alert("Transparent Pop-out needs a local Windows session with Tk. Open CampusCaption via 127.0.0.1, or select Light for browser Pop-out.");
+    }
+  };
+}
+window.addEventListener("pagehide", closeTransparent);
 $("b-pip").onclick = async () => {
+  if (prefs.theme === "transparent") {
+    if (transparentWindow) closeTransparent();
+    else openTransparent();
+    return;
+  }
   // Document Picture-in-Picture keeps the captions floating above other windows (Chrome/Edge).
   if (!window.documentPictureInPicture) { alert("Pop-out is not supported by this browser (Chrome/Edge)."); return; }
   const pip = await documentPictureInPicture.requestWindow({ width: 900, height: 260 });
@@ -75,7 +121,10 @@ let idleTimer = null;
 function activity() {
   stage.classList.remove("idle");
   clearTimeout(idleTimer);
-  if (hideAfter > 0) idleTimer = setTimeout(() => stage.classList.add("idle"), hideAfter * 1000);
+  if (hideAfter > 0) idleTimer = setTimeout(() => {
+    stage.classList.add("idle");
+    syncTransparent();
+  }, hideAfter * 1000);
 }
 function updateEmpty() { stage.classList.toggle("empty", capsEl.children.length === 0); }
 
@@ -90,6 +139,7 @@ if (!sid) {
       else if (ev.type === "status" && ev.state === "loading") hint.textContent = ev.message || "Loading model…";
       else if (ev.type === "ended") hint.textContent = "The session has ended.";
       if (ev.type === "snapshot" && ev.status?.state === "loading") hint.textContent = ev.status.message || "";
+      syncTransparent();
     },
   });
 }

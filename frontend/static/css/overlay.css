@@ -16,7 +16,8 @@ body {
   color: var(--text);
 }
 
-body[data-theme="light"] {
+body[data-theme="light"],
+body[data-theme="transparent"] {
   --page: #fff;
   --surface: #f4f4f4;
   --control: #e4e4e4;
