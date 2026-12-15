@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app.api.routes import captions, health
+from app.api.routes import captions, health, popout
 from app.core.config import get_settings
 from app.stt.manager import SessionManager
 
@@ -48,6 +48,7 @@ async def security_headers(request: Request, call_next):
 
 app.include_router(health.router, prefix="/api")
 app.include_router(captions.router, prefix="/api")
+app.include_router(popout.router, prefix="/api")
 
 app.mount("/static", StaticFiles(directory=FRONTEND / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE / "templates"))

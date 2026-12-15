@@ -130,7 +130,7 @@ def test_clear_removes_history_and_in_progress_sentence(client):
 
 
 def test_obs_features_are_gone(client):
-    """No OBS link, no green/transparent themes, no plain-text polling endpoint, overlay cannot be framed."""
+    """No OBS link, green screen or plain-text polling endpoint. The overlay cannot be framed."""
     sid = new_session(client)
     assert client.get(f"/api/captions/session/{sid}/latest").status_code in (404, 405)
     console = client.get("/").text
@@ -138,4 +138,5 @@ def test_obs_features_are_gone(client):
     overlay = client.get("/overlay")
     assert overlay.headers["x-frame-options"] == "DENY"
     js = client.get("/static/js/overlay.js").text
-    assert '"green"' not in js and '"transparent"' not in js
+    assert '"green"' not in js
+    assert '["transparent", "Transparent"]' in js
