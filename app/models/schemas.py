@@ -23,3 +23,10 @@ class SettingsPatch(BaseModel):
     polish: bool | None = None
     speakers: list[str] | None = None
 
+
+class DesktopOverlayOptions(BaseModel):
+    theme: str | None = Field(None, pattern=r"^(transparent|dark|light|contrast)$")
+    size: int | None = Field(None, ge=16, le=160)
+    lines: int | None = Field(None, ge=1, le=5)
+
+

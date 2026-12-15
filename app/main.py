@@ -11,6 +11,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.api.routes import captions, health
 from app.core.config import get_settings
+from app.desktop_overlay import DesktopOverlayManager
 from app.stt.manager import SessionManager
 
 BASE = Path(__file__).resolve().parent
@@ -27,9 +28,11 @@ async def lifespan(app: FastAPI):
         logging.getLogger("campuscaption").info("Students join at %s/watch", base)
     app.state.captions = SessionManager(get_settings())
     app.state.captions.start()
+    app.state.desktop_overlay = DesktopOverlayManager()
     try:
         yield
     finally:
+        await app.state.desktop_overlay.close()
         await app.state.captions.close()
 
 
