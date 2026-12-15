@@ -1,5 +1,5 @@
 // Caption screen for the projector / students' second screen.
-// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast
+// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast|transparent
 // &controls=0 (hide the buttons)  &hide=8 (fade out after N s without speech, 0 = never)  &off=1 (start hidden)
 // &join=0|1 (room code + QR for students' phones in the corner; also the "Join code" button and the j key)
 const q = new URLSearchParams(location.search);
@@ -8,13 +8,15 @@ const stage = document.getElementById("stage");
 const capsEl = document.getElementById("caps");
 const hint = document.getElementById("hint");
 const renderer = new CaptionFeed.Renderer(capsEl);
-const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"]];
+new ResizeObserver(() => renderer.scroll()).observe(capsEl);
+const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"], ["transparent", "Transparent"]];
 const LINES = [1, 2, 3, 4, 5];
 
 let prefs = { size: 40, lines: 3, theme: "dark", on: true, join: true };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("cc-overlay") || "{}")); } catch {}
 if (q.get("join") === "0" || q.get("join") === "1") prefs.join = q.get("join") === "1";
 let joinCode = "";
+let desktopOverlayAvailable = false;
 if (q.get("size")) prefs.size = Math.max(16, Math.min(160, +q.get("size") || 40));
 if (q.get("lines")) prefs.lines = Math.max(1, Math.min(6, +q.get("lines") || 3));
 if (q.get("theme") && THEMES.some(([k]) => k === q.get("theme"))) prefs.theme = q.get("theme");
@@ -31,10 +33,10 @@ function apply() {
   document.body.dataset.theme = prefs.theme;
   stage.classList.toggle("off", !prefs.on);
   const t = document.getElementById("b-toggle");
-  t.textContent = "Captions: " + (prefs.on ? "on" : "off");
+  t.querySelector("span").textContent = prefs.on ? "Captions on" : "Captions off";
   t.setAttribute("aria-pressed", String(prefs.on));
-  document.getElementById("b-lines").textContent = prefs.lines + (prefs.lines === 1 ? " line" : " lines");
-  document.getElementById("b-theme").textContent = THEMES.find(([k]) => k === prefs.theme)[1];
+  document.querySelector("#b-lines span").textContent = prefs.lines + (prefs.lines === 1 ? " line" : " lines");
+  document.querySelector("#b-theme span").textContent = THEMES.find(([k]) => k === prefs.theme)[1];
   document.getElementById("b-join").setAttribute("aria-pressed", String(prefs.join));
   document.getElementById("join-card").hidden = !(prefs.join && joinCode);
   renderer.scroll();
@@ -57,8 +59,42 @@ $("b-theme").onclick = () => {
   prefs.theme = THEMES[(i + 1) % THEMES.length][0]; save(); apply();
 };
 $("b-full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+document.addEventListener("fullscreenchange", () => {
+  const active = Boolean(document.fullscreenElement);
+  $("b-full").setAttribute("aria-pressed", String(active));
+  $("b-full").querySelector("span").textContent = active ? "Exit fullscreen" : "Fullscreen";
+});
+async function openNativeDesktopOverlay() {
+  if (!sid) return false;
+  let sec = "";
+  try { sec = sessionStorage.getItem("cc-secret") || ""; } catch {}
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const headers = { "Content-Type": "application/json" };
+    if (sec) headers["X-Lecturer-Secret"] = sec;
+    const res = await fetch(`/api/captions/session/${encodeURIComponent(sid)}/desktop-overlay`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ theme: "transparent", size: prefs.size, lines: prefs.lines }),
+    });
+    if (res.ok) return true;
+    if (res.status === 401) {
+      const v = prompt(attempt > 0 ? "Wrong lecturer password. Try again:" : "Lecturer password (LECTURER_SECRET on the server):");
+      if (v === null) return false;
+      sec = v.trim();
+      try { if (sec) sessionStorage.setItem("cc-secret", sec); } catch {}
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
 $("b-pip").onclick = async () => {
-  // Document Picture-in-Picture keeps the captions floating above other windows (Chrome/Edge).
+  // Prefer the native transparent, frameless desktop bar when running locally.
+  if (desktopOverlayAvailable && sid) {
+    if (await openNativeDesktopOverlay()) return;
+  }
+  // Fallback: Document Picture-in-Picture keeps the captions floating above other windows (Chrome/Edge).
   if (!window.documentPictureInPicture) { alert("Pop-out is not supported by this browser (Chrome/Edge)."); return; }
   const pip = await documentPictureInPicture.requestWindow({ width: 900, height: 260 });
   for (const l of document.querySelectorAll('link[rel="stylesheet"]')) {
@@ -88,7 +124,7 @@ function activity() {
 function updateEmpty() { stage.classList.toggle("empty", capsEl.children.length === 0); }
 
 if (!sid) {
-  hint.textContent = "No ?session=… in the address. Please copy the link from the console.";
+  hint.textContent = "Open the overlay link from the lecturer console to see captions.";
 } else {
   hint.textContent = "Waiting for captions…";
   CaptionFeed.connect(sid, {
@@ -105,6 +141,10 @@ if (!sid) {
   // the short address students can type if they don't scan the QR code
   fetch("/api/captions/engines").then((r) => (r.ok ? r.json() : null)).then((info) => {
     if (info?.lan_ready && info.public_url) $("join-url").textContent = info.public_url.replace(/^https?:\/\//, "") + "/watch";
+    if (info?.desktop_overlay?.available) {
+      desktopOverlayAvailable = true;
+      $("b-pip").title = "Transparent floating desktop bar";
+    }
   }).catch(() => {});
 }
 apply(); updateEmpty();

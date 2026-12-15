@@ -17,7 +17,6 @@ from app.core.config import Settings
 from app.stt.audio import pcm16_to_float
 from app.stt.diarizer import SpeakerModel, VoiceRegistry
 from app.stt.models import LOCAL_MODELS, LocalModels
-from app.stt.analysis import LectureAnalyzer
 from app.stt.polish import ClaudePolisher
 from app.stt.recognizers import ChunkedRecognizer, Recognizer
 from app.stt.types import SAMPLE_RATE, SessionSettings
@@ -28,7 +27,7 @@ MAX_PENDING_SECONDS = 10      # audio buffered while the recognizer is still sta
 MAX_HISTORY = 3000
 CROSSTALK_WINDOW_S = 6.0      # a sentence repeated by the other mic within this window is a duplicate
 CROSSTALK_SIMILARITY = 0.8
-SNAPSHOT_HISTORY = 20         # sentences a projector / reconnecting viewer gets; phones can ask for all of them
+SNAPSHOT_HISTORY = 20         # sentences a projector / reconnecting viewer gets; phones ask for a word count instead
 # Room codes students type on a phone: no 0/O, 1/I/L, so nothing can be misread off a projector.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 6
@@ -169,11 +168,12 @@ class CaptionSession:
         return self.channels[n]
 
     # ------------------------------------------------------------------ fan-out
-    def subscribe(self, full: bool = False) -> Subscriber:
-        """`full`: the first snapshot carries every sentence so far (phones that join late can scroll back)."""
+    def subscribe(self, words: int = 0) -> Subscriber:
+        """`words`: the first snapshot carries the last sentences totalling at least this many words (phones
+        that join late see a little context) instead of the last SNAPSHOT_HISTORY sentences."""
         sub = Subscriber()
         self.subs.add(sub)
-        sub.push(self.snapshot(full))
+        sub.push(self.snapshot(words))
         return sub
 
     def unsubscribe(self, sub: Subscriber) -> None:
@@ -218,12 +218,23 @@ class CaptionSession:
         if self.voices.names() != before:
             self._broadcast_voices()
 
-    def snapshot(self, full: bool = False) -> dict:
-        history = list(self.history) if full else list(self.history)[-SNAPSHOT_HISTORY:]
+    def snapshot(self, words: int = 0) -> dict:
+        history = self._last_words(words) if words else list(self.history)[-SNAPSHOT_HISTORY:]
         # cleared_upto lets a viewer that keeps older lines drop the ones the lecturer cleared while it was away
         return {"type": "snapshot", "session": self.id, "code": self.code, "status": self.status,
                 "settings": self.public_settings(), "history": [u.public() for u in history],
                 "live": list(self.live.values()), "cleared_upto": self._cleared_upto}
+
+    def _last_words(self, n: int) -> list[Utterance]:
+        """The newest whole sentences that together hold at least `n` words."""
+        out: list[Utterance] = []
+        count = 0
+        for u in reversed(self.history):
+            out.append(u)
+            count += len(u.text.split())
+            if count >= n:
+                break
+        return out[::-1]
 
     def _set_status(self, state: str, message: str = "", progress: float | None = None) -> None:
         self.status = {"type": "status", "state": state, "message": message, "progress": progress,
@@ -536,8 +547,6 @@ class SessionManager:
         self.models = LocalModels(cfg)
         self.sessions: dict[str, CaptionSession] = {}
         self.polisher = ClaudePolisher(cfg.anthropic_api_key, cfg.claude_model) if cfg.anthropic_api_key else None
-        self.analyzer = (LectureAnalyzer(cfg.anthropic_api_key, cfg.claude_analysis_model)
-                         if cfg.anthropic_api_key else None)
         self.speakers = SpeakerModel(cfg)
         self._janitor: asyncio.Task | None = None
 
@@ -557,8 +566,6 @@ class SessionManager:
         self.speakers.shutdown()
         if self.polisher:
             await self.polisher.aclose()
-        if self.analyzer:
-            await self.analyzer.aclose()
 
     async def _sweep(self) -> None:
         keep = self.cfg.stt_session_retention_hours * 3600
@@ -589,10 +596,6 @@ class SessionManager:
             "polish": {"available": self.polisher is not None, "model": c.claude_model,
                        "reason": "" if self.polisher else "ANTHROPIC_API_KEY is missing",
                        "privacy": "Finished sentences (text only) are sent to Anthropic."},
-            "analysis": {"available": self.analyzer is not None,
-                         "model": self.analyzer.model if self.analyzer else "",
-                         "reason": "" if self.analyzer else "ANTHROPIC_API_KEY is missing",
-                         "privacy": "When the session ends, the transcript (text only) is sent to Anthropic once."},
             "defaults": self.default_settings().model_dump(),
             "max_mics": c.stt_max_mics,
             "speakers": {**self.speakers.status(),

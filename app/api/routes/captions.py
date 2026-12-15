@@ -11,10 +11,10 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import ValidationError
 
 from app.core.config import get_settings, url_is_loopback
-from app.models.schemas import (CaptionSession as CaptionSessionOut, SessionCreate, SettingsPatch, VoiceMerge,
-                                VoiceRename)
+from app.desktop_overlay import DesktopOverlayManager
+from app.models.schemas import (CaptionSession as CaptionSessionOut, DesktopOverlayOptions, SessionCreate, SettingsPatch,
+                                VoiceMerge, VoiceRename)
 from app.stt import export
-from app.stt.analysis import AnalysisUnavailable, lecture_stats
 from app.stt.manager import CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
 from app.stt.models import LOCAL_MODELS
 from app.stt.types import SessionSettings
@@ -24,12 +24,27 @@ router = APIRouter(prefix="/captions", tags=["captions"])
 
 MAX_FRAME_BYTES = 64 * 1024
 MAX_LISTENERS = 500
+MAX_SNAPSHOT_WORDS = 1000
 SECRET_HEADER = "X-Lecturer-Secret"
 AUTH_TIMEOUT_S = 5.0
 
 
 def get_manager(request: Request) -> SessionManager:
     return request.app.state.captions
+
+
+def get_desktop_overlay(request: Request) -> DesktopOverlayManager:
+    return request.app.state.desktop_overlay
+
+
+def is_local_client(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1", "localhost", "testclient")
+
+
+def require_local_client(request: Request) -> None:
+    if not is_local_client(request):
+        raise _http(403, "local_only", "Desktop overlay can only be opened from this computer.")
 
 
 def _http(code: int, key: str, message: str) -> HTTPException:
@@ -75,11 +90,15 @@ def _out(s: CaptionSession, request: Request) -> CaptionSessionOut:
 
 # --------------------------------------------------------------------------- engines
 @router.get("/engines")
-def engines(request: Request, manager: SessionManager = Depends(get_manager)):
+def engines(request: Request, manager: SessionManager = Depends(get_manager),
+            desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
     base = public_base(request)
+    st = desktop.status()
+    if not is_local_client(request):
+        st = {"available": False, "open": False, "session_id": None}
     # lan_ready is False when the join link would point at 127.0.0.1, which a phone cannot open
     return {**manager.engines(), "auth_required": bool(get_settings().lecturer_secret),
-            "public_url": base, "lan_ready": not url_is_loopback(base)}
+            "public_url": base, "lan_ready": not url_is_loopback(base), "desktop_overlay": st}
 
 
 @router.post("/engines/local/{model}/warm", dependencies=[Depends(require_lecturer)])
@@ -190,34 +209,31 @@ def merge_voice(voice_id: int, body: VoiceMerge, s: CaptionSession = Depends(own
 
 
 @router.delete("/session/{session_id}")
-async def end_session(s: CaptionSession = Depends(owned_session), manager: SessionManager = Depends(get_manager)):
+async def end_session(s: CaptionSession = Depends(owned_session), manager: SessionManager = Depends(get_manager),
+                      desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
     await s.end(flush=False)
     s.broadcast({"type": "ended"})
+    await desktop.close(session_id=s.id)
     manager.sessions.pop(s.id, None)
     return {"ok": True}
 
 
-@router.post("/session/{session_id}/analysis")
-async def analyse_session(ai: bool = True, s: CaptionSession = Depends(owned_session),
-                          manager: SessionManager = Depends(get_manager)):
-    """End-of-lecture analysis for the professor: exact numbers always, Claude's analysis when `ai` and a key
-    is configured. Call it before ending the session; nothing is stored on the server."""
-    items = s.transcript()
-    if not items:
-        raise _http(422, "empty", "Nothing was captioned in this session.")
-    stats = lecture_stats(items)
-    result = {"stats": stats, "analysis": None, "reason": "", "model": ""}
-    if not ai:
-        result["reason"] = "AI analysis was switched off."
-    elif manager.analyzer is None:
-        result["reason"] = "AI analysis needs ANTHROPIC_API_KEY in .env."
-    else:
-        try:
-            analysis = await manager.analyzer.analyse(items, stats)
-            result.update(analysis=analysis.model_dump(), model=manager.analyzer.model)
-        except AnalysisUnavailable as exc:
-            result["reason"] = str(exc)
-    return result
+@router.post("/session/{session_id}/desktop-overlay", dependencies=[Depends(require_local_client)])
+async def open_desktop_overlay(body: DesktopOverlayOptions | None = None,
+                               s: CaptionSession = Depends(owned_session),
+                               desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
+    """Open (or update) the native transparent desktop caption bar on this computer."""
+    opts = body.model_dump(exclude_none=True) if body else None
+    try:
+        return await desktop.open(s, opts)
+    except RuntimeError as exc:
+        raise _http(409, "desktop_overlay_unavailable", str(exc))
+
+
+@router.delete("/desktop-overlay", dependencies=[Depends(require_lecturer), Depends(require_local_client)])
+async def close_desktop_overlay(desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
+    """Close the native desktop caption bar if open."""
+    return await desktop.close()
 
 
 @router.get("/session/{session_id}/transcript")
@@ -310,12 +326,12 @@ async def ws_ingest(ws: WebSocket, session_id: str, mic: int = 1):
 
 
 @router.websocket("/ws/listen/{session_id}")
-async def ws_listen(ws: WebSocket, session_id: str, history: str = ""):
+async def ws_listen(ws: WebSocket, session_id: str, words: int = 0):
     """Public caption feed for the overlay, the lecturer's console and students' phones.
 
-    `?history=all` (the phone view): the first snapshot holds every sentence of the session so far instead of
-    the last 20, so a student who arrives late can scroll back to the start. Clearing the screen or ending the
-    session removes that text for everyone."""
+    `?words=100` (the phone view): the first snapshot holds the last sentences totalling at least that many words
+    instead of the last 20, so a student who joins late has some context. Clearing the screen or ending the
+    session removes the text for everyone."""
     manager: SessionManager = ws.app.state.captions
     await ws.accept()
     session = manager.get(session_id)
@@ -326,7 +342,7 @@ async def ws_listen(ws: WebSocket, session_id: str, history: str = ""):
     if len(session.subs) >= MAX_LISTENERS:
         await ws.close(4429)
         return
-    sub = session.subscribe(full=history == "all")
+    sub = session.subscribe(words=max(0, min(words, MAX_SNAPSHOT_WORDS)))
 
     async def sender() -> None:
         while True:

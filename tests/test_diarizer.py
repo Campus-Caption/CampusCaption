@@ -218,12 +218,12 @@ def test_voices_need_the_lecturer(client, detecting, monkeypatch):
 def test_voiceprints_never_leave_the_server(client, detecting):
     """Biometric data: never in the feed, the snapshot, the API or the transcript."""
     sid, s = detecting
-    sub = s.subscribe(full=True)
+    sub = s.subscribe(words=10_000)  # a late phone's snapshot with everything said so far
     s._on_event({"type": "partial", "utterance": 1, "committed": "a", "tentative": "", "embedding": voice(1)},
                 s.channel(1), 1)
     s._on_event(final(1, "First.", voice(1)), s.channel(1), 1)
     s._on_event(final(2, "Second.", voice(2)), s.channel(1), 1)
-    sent = json.dumps(asyncio.run(sub.batch())) + json.dumps(s.snapshot(True)) + json.dumps(s.transcript())
+    sent = json.dumps(asyncio.run(sub.batch())) + json.dumps(s.snapshot(10_000)) + json.dumps(s.transcript())
     sent += client.get(f"/api/captions/session/{sid}").text + client.get("/api/captions/engines").text
     assert "embedding" not in sent and "centroid" not in sent
 
