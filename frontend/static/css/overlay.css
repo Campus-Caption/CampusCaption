@@ -2,24 +2,10 @@
   --fs: 40px;
   --lines: 3;
   --gutter: clamp(1rem, 5vw, 6rem);
-  font-family: "Atkinson Hyperlegible Next", "Segoe UI", Arial, sans-serif;
 }
 
-* { box-sizing: border-box; }
-
 body {
-  --page: #0a0a0a;
-  --surface: #181818;
-  --control: #363636;
-  --divider: #404040;
-  --text: #fff;
-  --secondary: #b3b3b3;
-  --accent: #f00550;
-  --primary: #d00045;
-  --on-primary: #fff;
-  --speaker-1: #ff829f;
   --speaker-2: var(--secondary);
-  color-scheme: dark;
   height: 100vh;
   height: 100dvh;
   margin: 0;
@@ -60,25 +46,11 @@ body[data-theme="contrast"] {
   padding: .8rem var(--gutter);
 }
 .masthead {
+  background: var(--surface);
   justify-content: space-between;
   gap: .75rem;
   border-bottom: 1px solid var(--divider);
 }
-.wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: .65rem;
-  font-size: clamp(1rem, 2vw, 1.3rem);
-  font-weight: 650;
-  letter-spacing: -.035em;
-}
-.brand-mark {
-  width: 2rem;
-  height: 1.6rem;
-  background: var(--accent);
-  mask: url("/static/img/campuscaption-logo.png") center / contain no-repeat;
-}
-
 .stage {
   grid-row: 2;
   min-width: 0;
@@ -93,7 +65,9 @@ body[data-theme="contrast"] {
   padding-bottom: .45em;
   border-bottom: 1px solid var(--divider);
   color: var(--secondary);
-  font: italic 600 clamp(1.4rem, 2vw, 2rem)/1.15 Georgia, "Times New Roman", serif;
+  font-size: clamp(1.125rem, 1.8vw, 1.65rem);
+  font-weight: 600;
+  line-height: 1.25;
   letter-spacing: -.025em;
 }
 .cap-box { min-height: 0; font-size: var(--fs); font-weight: 500; }
@@ -112,36 +86,6 @@ body[data-theme="contrast"] {
   background: var(--surface);
   border-top: 1px solid var(--divider);
 }
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
-  min-height: 2.75rem;
-  padding: .45rem .85rem;
-  border: 1px solid var(--control);
-  border-radius: 4px;
-  background: var(--control);
-  color: var(--text);
-  font-family: inherit;
-  font-size: .9375rem;
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-}
-button svg {
-  width: 1.15rem;
-  height: 1.15rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-button:hover { border-color: var(--secondary); }
-button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-#b-full { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-#b-full:hover { border-color: var(--text); }
 #b-toggle[aria-pressed="false"] { background: var(--surface); border-color: var(--secondary); }
 .type-controls { display: flex; gap: 1px; }
 .type-controls button { min-width: 2.75rem; }
