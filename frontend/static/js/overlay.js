@@ -1,5 +1,5 @@
 // Caption screen for the projector / students' second screen.
-// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast
+// ?session=ID  (required)  &size=40  &lines=3  &theme=dark|light|contrast|transparent
 // &controls=0 (hide the buttons)  &hide=8 (fade out after N s without speech, 0 = never)  &off=1 (start hidden)
 // &join=0|1 (room code + QR for students' phones in the corner; also the "Join code" button and the j key)
 const q = new URLSearchParams(location.search);
@@ -8,7 +8,8 @@ const stage = document.getElementById("stage");
 const capsEl = document.getElementById("caps");
 const hint = document.getElementById("hint");
 const renderer = new CaptionFeed.Renderer(capsEl);
-const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"]];
+new ResizeObserver(() => renderer.scroll()).observe(capsEl);
+const THEMES = [["dark", "Dark"], ["light", "Light"], ["contrast", "Contrast"], ["transparent", "Transparent"]];
 const LINES = [1, 2, 3, 4, 5];
 
 let prefs = { size: 40, lines: 3, theme: "dark", on: true, join: true };
@@ -32,10 +33,10 @@ function apply() {
   document.body.dataset.theme = prefs.theme;
   stage.classList.toggle("off", !prefs.on);
   const t = document.getElementById("b-toggle");
-  t.textContent = "Captions: " + (prefs.on ? "on" : "off");
+  t.querySelector("span").textContent = prefs.on ? "Captions on" : "Captions off";
   t.setAttribute("aria-pressed", String(prefs.on));
-  document.getElementById("b-lines").textContent = prefs.lines + (prefs.lines === 1 ? " line" : " lines");
-  document.getElementById("b-theme").textContent = THEMES.find(([k]) => k === prefs.theme)[1];
+  document.querySelector("#b-lines span").textContent = prefs.lines + (prefs.lines === 1 ? " line" : " lines");
+  document.querySelector("#b-theme span").textContent = THEMES.find(([k]) => k === prefs.theme)[1];
   document.getElementById("b-join").setAttribute("aria-pressed", String(prefs.join));
   document.getElementById("join-card").hidden = !(prefs.join && joinCode);
   renderer.scroll();
@@ -58,6 +59,11 @@ $("b-theme").onclick = () => {
   prefs.theme = THEMES[(i + 1) % THEMES.length][0]; save(); apply();
 };
 $("b-full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+document.addEventListener("fullscreenchange", () => {
+  const active = Boolean(document.fullscreenElement);
+  $("b-full").setAttribute("aria-pressed", String(active));
+  $("b-full").querySelector("span").textContent = active ? "Exit fullscreen" : "Fullscreen";
+});
 async function openNativeDesktopOverlay() {
   if (!sid) return false;
   let sec = "";
@@ -118,7 +124,7 @@ function activity() {
 function updateEmpty() { stage.classList.toggle("empty", capsEl.children.length === 0); }
 
 if (!sid) {
-  hint.textContent = "No ?session=… in the address. Please copy the link from the console.";
+  hint.textContent = "Open the overlay link from the lecturer console to see captions.";
 } else {
   hint.textContent = "Waiting for captions…";
   CaptionFeed.connect(sid, {
