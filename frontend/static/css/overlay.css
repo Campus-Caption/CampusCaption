@@ -112,3 +112,20 @@ body[data-theme="contrast"] button { border-color: var(--text); }
   .transcript-title { display: none; }
   .bar, .masthead { padding-block: .3rem; }
 }
+
+/* Room code for phones: top-left under the masthead, away from the captions and the settings bar */
+.join-card {
+  position: fixed; top: 4.75rem; left: var(--gutter); display: flex; align-items: center; gap: 1rem; z-index: 4;
+  padding: .75rem 1.25rem .75rem .75rem; border-radius: 12px; background: #fff; color: #000;
+  box-shadow: 0 6px 30px rgba(0,0,0,.4);
+}
+.nocontrols .join-card { top: 1rem; }
+.join-card[hidden] { display: none; }
+.join-card img { display: block; width: 140px; height: 140px; image-rendering: pixelated; }
+.jc-text p { margin: 0; }
+.jc-h { font-size: 1rem; font-weight: 700; color: #595959; }
+.jc-code { font-size: 2.5rem; font-weight: 700; letter-spacing: .06em; line-height: 1.15; }
+.jc-code::before { content: ""; display: block; width: 2.5rem; height: 5px; margin: .35rem 0 .4rem; background: #ff0350; border-radius: 1px; }
+.jc-url { font-size: 1rem; color: #262626; }
+.jc-url:empty { display: none; }
+#b-join[aria-pressed="false"] { color: var(--secondary); }

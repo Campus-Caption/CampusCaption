@@ -5,6 +5,7 @@ import asyncio
 import difflib
 import logging
 import re
+import secrets
 import time
 import uuid
 from collections import deque
@@ -15,7 +16,6 @@ import numpy as np
 from app.core.config import Settings
 from app.stt.audio import pcm16_to_float
 from app.stt.models import LOCAL_MODELS, LocalModels
-from app.stt.analysis import LectureAnalyzer
 from app.stt.polish import ClaudePolisher
 from app.stt.recognizers import ChunkedRecognizer, Recognizer
 from app.stt.types import SAMPLE_RATE, SessionSettings
@@ -27,12 +27,26 @@ MAX_HISTORY = 3000
 MAX_MICS = 2                  # e.g. lecturer lav mic + audience mic
 CROSSTALK_WINDOW_S = 6.0      # a sentence repeated by the other mic within this window is a duplicate
 CROSSTALK_SIMILARITY = 0.8
+SNAPSHOT_HISTORY = 20         # sentences a projector / reconnecting viewer gets; phones ask for a word count instead
+# Room codes students type on a phone: no 0/O, 1/I/L, so nothing can be misread off a projector.
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+CODE_LENGTH = 6
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 
 def _letters(text: str) -> str:
     """Lower-case letters and digits only, so "back propagation" and "Backpropagation." compare equal."""
     return "".join(_WORD.findall(text)).lower()
+
+
+def normalize_code(code: str) -> str:
+    """'k7p-42q ' -> 'K7P42Q'."""
+    return "".join(ch for ch in code.upper() if ch.isascii() and ch.isalnum())
+
+
+def format_code(code: str) -> str:
+    """'K7P42Q' -> 'K7P-42Q', easier to read aloud and off a projector."""
+    return f"{code[:3]}-{code[3:]}" if len(code) == CODE_LENGTH else code
 
 
 class EngineUnavailable(Exception):
@@ -108,8 +122,9 @@ class Channel:
 
 
 class CaptionSession:
-    def __init__(self, manager: "SessionManager", settings: SessionSettings) -> None:
+    def __init__(self, manager: "SessionManager", settings: SessionSettings, code: str = "") -> None:
         self.id = str(uuid.uuid4())
+        self.code = code  # short room code for students (see SessionManager.by_code)
         self.settings = settings
         self.mgr = manager
         self.created = time.time()
@@ -137,10 +152,12 @@ class CaptionSession:
         return self.channels[n]
 
     # ------------------------------------------------------------------ fan-out
-    def subscribe(self) -> Subscriber:
+    def subscribe(self, words: int = 0) -> Subscriber:
+        """`words`: the first snapshot carries the last sentences totalling at least this many words (phones
+        that join late see a little context) instead of the last SNAPSHOT_HISTORY sentences."""
         sub = Subscriber()
         self.subs.add(sub)
-        sub.push(self.snapshot())
+        sub.push(self.snapshot(words))
         return sub
 
     def unsubscribe(self, sub: Subscriber) -> None:
@@ -156,9 +173,23 @@ class CaptionSession:
         return {"local_model": s.local_model, "language": s.language, "polish": s.polish,
                 "speakers": list(s.speakers), "multi_mic": self.multi_mic}
 
-    def snapshot(self) -> dict:
-        return {"type": "snapshot", "session": self.id, "status": self.status, "settings": self.public_settings(),
-                "history": [u.public() for u in list(self.history)[-20:]], "live": list(self.live.values())}
+    def snapshot(self, words: int = 0) -> dict:
+        history = self._last_words(words) if words else list(self.history)[-SNAPSHOT_HISTORY:]
+        # cleared_upto lets a viewer that keeps older lines drop the ones the lecturer cleared while it was away
+        return {"type": "snapshot", "session": self.id, "code": self.code, "status": self.status,
+                "settings": self.public_settings(), "history": [u.public() for u in history],
+                "live": list(self.live.values()), "cleared_upto": self._cleared_upto}
+
+    def _last_words(self, n: int) -> list[Utterance]:
+        """The newest whole sentences that together hold at least `n` words."""
+        out: list[Utterance] = []
+        count = 0
+        for u in reversed(self.history):
+            out.append(u)
+            count += len(u.text.split())
+            if count >= n:
+                break
+        return out[::-1]
 
     def _set_status(self, state: str, message: str = "", progress: float | None = None) -> None:
         self.status = {"type": "status", "state": state, "message": message, "progress": progress,
@@ -395,8 +426,6 @@ class SessionManager:
         self.models = LocalModels(cfg)
         self.sessions: dict[str, CaptionSession] = {}
         self.polisher = ClaudePolisher(cfg.anthropic_api_key, cfg.claude_model) if cfg.anthropic_api_key else None
-        self.analyzer = (LectureAnalyzer(cfg.anthropic_api_key, cfg.claude_analysis_model)
-                         if cfg.anthropic_api_key else None)
         self._janitor: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ setup / teardown
@@ -413,8 +442,6 @@ class SessionManager:
         self.models.shutdown()
         if self.polisher:
             await self.polisher.aclose()
-        if self.analyzer:
-            await self.analyzer.aclose()
 
     async def _sweep(self) -> None:
         keep = self.cfg.stt_session_retention_hours * 3600
@@ -445,10 +472,6 @@ class SessionManager:
             "polish": {"available": self.polisher is not None, "model": c.claude_model,
                        "reason": "" if self.polisher else "ANTHROPIC_API_KEY is missing",
                        "privacy": "Finished sentences (text only) are sent to Anthropic."},
-            "analysis": {"available": self.analyzer is not None,
-                         "model": self.analyzer.model if self.analyzer else "",
-                         "reason": "" if self.analyzer else "ANTHROPIC_API_KEY is missing",
-                         "privacy": "When the session ends, the transcript (text only) is sent to Anthropic once."},
             "defaults": self.default_settings().model_dump(),
         }
 
@@ -460,9 +483,24 @@ class SessionManager:
         live = [s for s in self.sessions.values() if s.ingest_active]
         if len(live) >= self.cfg.stt_max_sessions:
             raise TooManySessions()
-        s = CaptionSession(self, settings or self.default_settings())
+        s = CaptionSession(self, settings or self.default_settings(), code=self._new_code())
         self.sessions[s.id] = s
         return s
 
+    def _new_code(self) -> str:
+        taken = {s.code for s in self.sessions.values()}
+        while True:
+            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+            if code not in taken:
+                return code
+
     def get(self, sid: str) -> CaptionSession | None:
         return self.sessions.get(sid)
+
+    def by_code(self, code: str) -> CaptionSession | None:
+        """The session students join with this room code. Looked up in `sessions` itself, so a code stops
+        working the moment its session is ended or swept."""
+        code = normalize_code(code)
+        if len(code) != CODE_LENGTH:
+            return None
+        return next((s for s in self.sessions.values() if s.code == code), None)

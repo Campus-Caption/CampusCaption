@@ -17,23 +17,37 @@
     </div>
     <div class="projector" role="group" aria-label="Caption screen for the projector">
       <a id="overlay-link" class="button" href="/overlay" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#screen"/></svg> Open caption screen</a>
+      <!-- Native transparent desktop bar (tkinter, app/desktop_overlay.py); shown when the server can open it -->
+      <button id="desktop-overlay" type="button" aria-pressed="false" hidden>Desktop overlay</button>
       <button id="copy-link" type="button">Copy link</button>
+      <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
+      <button id="share-students" type="button" class="students" aria-haspopup="dialog">Share with students</button>
     </div>
   </header>
 
-  <p id="gate" class="notice info" role="status" hidden></p>
-
-  <section id="report" class="report" aria-labelledby="report-h" tabindex="-1" hidden>
-    <div class="report-head">
-      <h2 id="report-h">Lecture analysis</h2>
-      <div class="report-actions" id="report-actions" hidden>
-        <button id="dl-analysis" type="button" class="primary">Download analysis (.md)</button>
-        <button id="dl-transcript" type="button">Download transcript (.txt)</button>
-        <button id="close-report" type="button" class="quiet">Close</button>
+  <dialog id="share-dialog" class="share" aria-labelledby="share-h">
+    <h2 id="share-h">Students follow on their phones</h2>
+    <p class="hint">They scan the QR code, or open the address and type the room code. No app, no account.</p>
+    <div class="share-grid">
+      <img id="share-qr" alt="QR code that opens the captions on a phone" width="220" height="220" />
+      <div class="share-text">
+        <p class="share-label">Room code</p>
+        <p id="share-code" class="share-code"></p>
+        <p class="share-label">Address</p>
+        <p class="share-url"><a id="share-url" href="#" target="_blank" rel="noopener"></a></p>
+        <button id="share-copy" type="button">Copy link</button>
       </div>
     </div>
-    <div id="report-body" aria-live="polite"></div>
-  </section>
+    <p id="share-warn" class="notice error" hidden>
+      Phones can't reach this computer yet. Set <code>HOST=0.0.0.0</code> in
+      <code>.env</code> and restart, or set <code>PUBLIC_URL</code> to the address students can open.
+    </p>
+    <p class="hint">Late arrivals see the last 100 words and can scroll back through the last 500. <b>Clear screen</b> and <b>End session</b> remove the text on the phones too.</p>
+    <form method="dialog" class="share-foot"><button type="submit" class="primary">Done</button></form>
+  </dialog>
+
+  <p id="gate" class="notice info" role="status" hidden></p>
+
 
   <main id="app" hidden>
     <section class="monitor" aria-labelledby="monitor-h">
@@ -120,12 +134,6 @@
 
       <section id="output" aria-labelledby="out-h">
         <h2 id="out-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#report"/></svg> End of lecture</h2>
-        <label class="check" id="analyse-row"><input id="analyse" type="checkbox" checked />
-          <span>Analyse the lecture with Claude
-            <span class="hint" id="analyse-hint">Get a summary, open questions and suggested topics to review when you end the session.</span>
-          </span>
-        </label>
-        <p class="hint" id="analyse-privacy"></p>
         <div id="share" hidden>
           <div class="actions">
             <button id="export" type="button">Download transcript (.txt)</button>
@@ -137,7 +145,6 @@
   </main>
 
   <script src="/static/js/captions-view.js"></script>
-  <script src="/static/js/report.js"></script>
   <script src="/static/js/console.js"></script>
 </body>
 </html>
