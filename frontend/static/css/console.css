@@ -44,8 +44,9 @@ body { margin: 0; background: var(--desk); color: var(--ink); font: 400 1.0625re
 .mark i:last-child { width: 62%; background: var(--tally); }
 
 .top-right { display: flex; align-items: center; gap: .75rem 1.5rem; flex-wrap: wrap; justify-content: flex-end; }
-.projector { display: flex; align-items: center; gap: .25rem; }
-.projector .primary { padding: .6rem 1rem; }
+.projector { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.projector .primary, .projector .secondary { padding: .6rem 1rem; }
+.projector .secondary[aria-pressed="true"] { border-color: var(--tha-pink-ink); color: var(--tha-pink-ink); }
 .link-btn { background: none; color: var(--ink); font-weight: 700; font-size: .9375rem; padding: .6rem .7rem; border-radius: 6px; }
 .link-btn:hover { background: var(--paper); text-decoration: underline; text-decoration-color: var(--tha-pink); text-underline-offset: 3px; }
 .onair { display: inline-flex; align-items: center; gap: .55rem; margin: 0; font-weight: 700; font-size: .9375rem; }

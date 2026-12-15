@@ -6,7 +6,7 @@ const store = {
 };
 
 const S = {
-  info: null, sessionId: null, feed: null,
+  info: null, sessionId: null, feed: null, desktopOpen: false,
   running: false, wantOn: false, state: "idle", patchTimer: null,
   // one entry per microphone: stream, audio graph, ingest socket
   mics: { 1: { n: 1, retry: 0, stats: null }, 2: { n: 2, retry: 0, stats: null } },
@@ -106,6 +106,38 @@ const overlayUrl = (extra = "") => `${location.origin}/overlay?session=${S.sessi
 
 // The caption screen can be opened before captions start: the first click creates the session.
 // The window is opened synchronously (so pop-up blockers allow it) and pointed at the session once it exists.
+function setDesktopButton(open) {
+  S.desktopOpen = !!open;
+  const btn = $("desktop-overlay");
+  if (!btn) return;
+  btn.textContent = S.desktopOpen ? "Close desktop overlay" : "Desktop overlay";
+  btn.setAttribute("aria-pressed", String(S.desktopOpen));
+}
+
+async function toggleDesktopOverlay() {
+  const btn = $("desktop-overlay");
+  btn.disabled = true;
+  try {
+    if (S.desktopOpen) {
+      const res = await api("/api/captions/desktop-overlay", { method: "DELETE" });
+      if (!res.ok) { notice(await errorMessage(res), "error"); return; }
+      setDesktopButton(false);
+    } else {
+      if (!(await ensureSession())) return;
+      const res = await api(`/api/captions/session/${S.sessionId}/desktop-overlay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: "transparent" }),
+      });
+      if (!res.ok) { notice(await errorMessage(res), "error"); return; }
+      const st = await res.json();
+      setDesktopButton(st.open);
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function openCaptionScreen(e) {
   if (S.sessionId) return; // the link already points at the session
   e.preventDefault();
@@ -367,6 +399,7 @@ async function endSession() {
   await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
   S.feed?.close(); S.feed = null; S.sessionId = null;
   S.code = S.joinUrl = null; showStudentsButton();
+  setDesktopButton(false);
   renderer.reset(); $("share").hidden = true; $("stats").textContent = "";
   $("overlay-link").href = "/overlay";
 }
@@ -416,6 +449,11 @@ async function init() {
 
   $("clear").onclick = async () => { if (S.sessionId) await api(`/api/captions/session/${S.sessionId}/clear`, { method: "POST" }); else renderer.reset(); };
   $("overlay-link").addEventListener("click", openCaptionScreen);
+  if (S.info.desktop_overlay?.available) {
+    $("desktop-overlay").hidden = false;
+    setDesktopButton(S.info.desktop_overlay.open);
+    $("desktop-overlay").onclick = toggleDesktopOverlay;
+  }
   $("copy-link").onclick = async (e) => { if (await ensureSession()) copy(overlayUrl(), e.target); };
   $("share-students").onclick = openShare;
   $("share-copy").onclick = (e) => copy(S.joinUrl, e.target);

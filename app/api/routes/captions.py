@@ -11,7 +11,8 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import ValidationError
 
 from app.core.config import get_settings, url_is_loopback
-from app.models.schemas import CaptionSession as CaptionSessionOut, SessionCreate, SettingsPatch
+from app.desktop_overlay import DesktopOverlayManager
+from app.models.schemas import CaptionSession as CaptionSessionOut, DesktopOverlayOptions, SessionCreate, SettingsPatch
 from app.stt import export
 from app.stt.manager import CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
 from app.stt.models import LOCAL_MODELS
@@ -29,6 +30,20 @@ AUTH_TIMEOUT_S = 5.0
 
 def get_manager(request: Request) -> SessionManager:
     return request.app.state.captions
+
+
+def get_desktop_overlay(request: Request) -> DesktopOverlayManager:
+    return request.app.state.desktop_overlay
+
+
+def is_local_client(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1", "localhost", "testclient")
+
+
+def require_local_client(request: Request) -> None:
+    if not is_local_client(request):
+        raise _http(403, "local_only", "Desktop overlay can only be opened from this computer.")
 
 
 def _http(code: int, key: str, message: str) -> HTTPException:
@@ -74,11 +89,15 @@ def _out(s: CaptionSession, request: Request) -> CaptionSessionOut:
 
 # --------------------------------------------------------------------------- engines
 @router.get("/engines")
-def engines(request: Request, manager: SessionManager = Depends(get_manager)):
+def engines(request: Request, manager: SessionManager = Depends(get_manager),
+            desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
     base = public_base(request)
+    st = desktop.status()
+    if not is_local_client(request):
+        st = {"available": False, "open": False, "session_id": None}
     # lan_ready is False when the join link would point at 127.0.0.1, which a phone cannot open
     return {**manager.engines(), "auth_required": bool(get_settings().lecturer_secret),
-            "public_url": base, "lan_ready": not url_is_loopback(base)}
+            "public_url": base, "lan_ready": not url_is_loopback(base), "desktop_overlay": st}
 
 
 @router.post("/engines/local/{model}/warm", dependencies=[Depends(require_lecturer)])
@@ -164,11 +183,31 @@ def clear(s: CaptionSession = Depends(owned_session)):
 
 
 @router.delete("/session/{session_id}")
-async def end_session(s: CaptionSession = Depends(owned_session), manager: SessionManager = Depends(get_manager)):
+async def end_session(s: CaptionSession = Depends(owned_session), manager: SessionManager = Depends(get_manager),
+                      desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
     await s.end(flush=False)
     s.broadcast({"type": "ended"})
+    await desktop.close(session_id=s.id)
     manager.sessions.pop(s.id, None)
     return {"ok": True}
+
+
+@router.post("/session/{session_id}/desktop-overlay", dependencies=[Depends(require_local_client)])
+async def open_desktop_overlay(body: DesktopOverlayOptions | None = None,
+                               s: CaptionSession = Depends(owned_session),
+                               desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
+    """Open (or update) the native transparent desktop caption bar on this computer."""
+    opts = body.model_dump(exclude_none=True) if body else None
+    try:
+        return await desktop.open(s, opts)
+    except RuntimeError as exc:
+        raise _http(409, "desktop_overlay_unavailable", str(exc))
+
+
+@router.delete("/desktop-overlay", dependencies=[Depends(require_lecturer), Depends(require_local_client)])
+async def close_desktop_overlay(desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
+    """Close the native desktop caption bar if open."""
+    return await desktop.close()
 
 
 @router.get("/session/{session_id}/transcript")
