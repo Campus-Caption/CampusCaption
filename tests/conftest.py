@@ -11,9 +11,6 @@ os.chdir(ROOT)
 os.environ.update({
     "STT_MODEL_DIR": os.path.join(tempfile.gettempdir(), "campuscaption-test-models"),
     "ANTHROPIC_API_KEY": "test-anthropic-key",
-    # Speaker detection is off by default in tests (deterministic, no model download); tests that need it install
-    # tests.fakes.FakeSpeakerModel.
-    "STT_DIARIZATION": "false",
 })
 
 import pytest  # noqa: E402

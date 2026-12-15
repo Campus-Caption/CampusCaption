@@ -15,7 +15,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.stt import recognizers
-from tests.fakes import FakeSpeakerModel, pcm16, silence, speech
+from tests.fakes import pcm16, silence, speech
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
@@ -69,20 +69,16 @@ def write_spy(monkeypatch):
     return writes
 
 
-@pytest.mark.parametrize("detect_speakers", [False, True])
-def test_streaming_audio_writes_nothing_to_disk_or_logs(client, monkeypatch, caplog, write_spy, detect_speakers):
+def test_streaming_audio_writes_nothing_to_disk_or_logs(client, monkeypatch, caplog, write_spy):
     monkeypatch.setattr(recognizers, "make_vad", EnergyVad)
     caplog.set_level(logging.DEBUG)
-    if detect_speakers:  # voiceprints are biometric data: they must stay in RAM just like the audio
-        model = FakeSpeakerModel()
-        monkeypatch.setattr(client.app.state.captions, "speakers", model)
 
     sid = client.post("/api/captions/session").json()["session_id"]
     watched = (Path(tempfile.gettempdir()), ROOT, Path(get_settings().stt_model_dir))
     before = snapshot(*watched)
     write_spy.clear()  # only count what happens while audio flows
 
-    audio = np.concatenate([silence(0.5), speech(3.0), silence(1.5), speech(2.0, hz=330), silence(1.5)])
+    audio = np.concatenate([silence(0.5), speech(3.0), silence(1.5), speech(2.0), silence(1.5)])
     pcm = pcm16(audio)
     finals = []
     with client.websocket_connect(f"/api/captions/ws/listen/{sid}") as lis:
@@ -103,8 +99,6 @@ def test_streaming_audio_writes_nothing_to_disk_or_logs(client, monkeypatch, cap
                 if len(finals) == 2:
                     break
     assert finals, "the pipeline produced no captions, so the test proved nothing"
-    if detect_speakers:
-        assert model.calls, "speaker detection did not run, so the test proved nothing for it"
 
     # 1. Nothing opened a file for writing.
     assert write_spy == [], f"files opened for writing while audio was processed: {write_spy}"
@@ -121,7 +115,6 @@ def test_streaming_audio_writes_nothing_to_disk_or_logs(client, monkeypatch, cap
     assert sample.hex() not in text and repr(sample)[2:-1] not in text
     assert "\\x" not in text, "a bytes object was written to the logs"
     assert max((len(r.getMessage()) for r in caplog.records), default=0) < 2000
-    assert "embedding" not in text and "centroid" not in text, "a voiceprint was written to the logs"
 
 
 def test_session_end_drops_the_audio_buffers(client, monkeypatch):

@@ -12,8 +12,7 @@ from pydantic import ValidationError
 
 from app.core.config import get_settings, url_is_loopback
 from app.desktop_overlay import DesktopOverlayManager
-from app.models.schemas import (CaptionSession as CaptionSessionOut, DesktopOverlayOptions, SessionCreate, SettingsPatch,
-                                VoiceMerge, VoiceRename)
+from app.models.schemas import CaptionSession as CaptionSessionOut, DesktopOverlayOptions, SessionCreate, SettingsPatch
 from app.stt import export
 from app.stt.manager import CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
 from app.stt.models import LOCAL_MODELS
@@ -183,31 +182,6 @@ def clear(s: CaptionSession = Depends(owned_session)):
     return {"ok": True}
 
 
-# --------------------------------------------------------------------------- detected speakers
-@router.patch("/session/{session_id}/voices/{voice_id}")
-def rename_voice(voice_id: int, body: VoiceRename, s: CaptionSession = Depends(owned_session)):
-    """Give a detected speaker a name ("Speaker 2" -> "Anna"); shown everywhere at once, also on past lines."""
-    try:
-        s.rename_voice(voice_id, body.name)
-    except KeyError:
-        raise _http(404, "no_voice", "No such speaker.")
-    except ValueError as exc:
-        raise _http(409, "mic_voice", str(exc))
-    return {"voices": s.voices.public()}
-
-
-@router.post("/session/{session_id}/voices/{voice_id}/merge")
-def merge_voice(voice_id: int, body: VoiceMerge, s: CaptionSession = Depends(owned_session)):
-    """Speaker detection split one person into two voices: fold `voice_id` into `into`."""
-    try:
-        s.merge_voices(voice_id, body.into)
-    except KeyError:
-        raise _http(404, "no_voice", "No such speaker.")
-    except ValueError as exc:
-        raise _http(409, "mic_voice", str(exc))
-    return {"voices": s.voices.public()}
-
-
 @router.delete("/session/{session_id}")
 async def end_session(s: CaptionSession = Depends(owned_session), manager: SessionManager = Depends(get_manager),
                       desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
@@ -249,8 +223,8 @@ async def ws_ingest(ws: WebSocket, session_id: str, mic: int = 1):
     """Browser microphone -> server: binary frames of 16 kHz mono PCM16 little-endian, plus JSON control
     messages ({"type":"start"} / {"type":"stop"} / {"type":"ping"}).
 
-    `?mic=1` (default) up to `?mic=STT_MAX_MICS`: each microphone connects on its own socket and gets its own
-    recognizer, so e.g. a lecturer mic and audience mics are captioned separately and tagged with their label.
+    `?mic=1` (default) or `?mic=2`: each microphone connects on its own socket and gets its own recognizer,
+    so a lecturer mic and an audience mic are captioned separately and tagged with their speaker label.
 
     If a lecturer secret is configured, the first message must be {"type":"auth","secret":"..."} (sent in the
     body rather than the URL so it never shows up in access logs); otherwise the socket is closed with 4401."""

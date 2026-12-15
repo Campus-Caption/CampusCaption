@@ -13,11 +13,7 @@ MODEL_DIR = Path(os.environ.get("CC_TEST_MODEL_DIR", "./data/models"))
 SPEECH = Path(__file__).parent / "data" / "speech_en.wav"
 MODEL = MODEL_DIR / "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 
-pytestmark = [
-    pytest.mark.skipif(not MODEL.exists() or not pytest.importorskip("sherpa_onnx"), reason="Parakeet model not on disk"),
-    # recordings are never committed (CONTRIBUTING.md); copy one from the private folder to run this test
-    pytest.mark.skipif(not SPEECH.exists(), reason="tests/data/speech_en.wav not present"),
-]
+pytestmark = pytest.mark.skipif(not MODEL.exists() or not pytest.importorskip("sherpa_onnx"), reason="Parakeet model not on disk")
 
 
 def test_parakeet_transcribes_english_sample():

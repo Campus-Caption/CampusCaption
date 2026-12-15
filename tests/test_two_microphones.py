@@ -1,7 +1,4 @@
-"""#39: several microphones (e.g. lecturer lav mic + audience mics) in one session, captions tagged by mic."""
-import asyncio
-import time
-
+"""#39: two microphones (e.g. lecturer lav mic + audience mic) in one session, captions tagged by mic."""
 import numpy as np
 import pytest
 from starlette.websockets import WebSocketDisconnect
@@ -26,20 +23,16 @@ def session(client):
     return sid, app.state.captions.get(sid)
 
 
-def test_four_mics_connect_at_once_and_a_fifth_is_refused(client, session):
-    sid, s = session
-    assert len(s.channels) == 4  # STT_MAX_MICS default
+def test_both_mics_connect_at_once_and_a_third_is_refused(client, session):
+    sid, _ = session
     with client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=1") as m1, \
-         client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=2") as m2, \
-         client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=3") as m3, \
-         client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=4") as m4:
-        for m in (m1, m2, m3, m4):
-            assert m.receive_json()["type"] == "ready"
-        with client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=5") as m5:
+         client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=2") as m2:
+        assert m1.receive_json()["type"] == "ready"
+        assert m2.receive_json()["type"] == "ready"
+        with client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=3") as m3:
             with pytest.raises(WebSocketDisconnect) as exc:
-                m5.receive_json()
+                m3.receive_json()
             assert exc.value.code == 4422
-    assert client.get("/api/captions/engines").json()["max_mics"] == 4
 
 
 def test_two_mics_stream_into_one_feed_with_speaker_tags(client, session, monkeypatch):
@@ -73,7 +66,6 @@ def test_two_mics_stream_into_one_feed_with_speaker_tags(client, session, monkey
 
 def test_captions_from_each_mic_keep_their_own_ids_and_labels(client, session):
     sid, s = session
-    s.settings = s.settings.model_copy(update={"mic_labels": ["Lecturer", "Audience"]})
     s.mics_used.update({1, 2})
     s._on_event(final("Welcome to the lecture."), s.channel(1), 1)
     s._on_event(final("Can you repeat the formula?"), s.channel(2), 1)  # mic 2 also starts at utterance 1
@@ -84,49 +76,13 @@ def test_captions_from_each_mic_keep_their_own_ids_and_labels(client, session):
     assert text == "Lecturer: Welcome to the lecture.\nAudience: Can you repeat the formula?\n"
 
 
-def test_mic_labels_can_be_renamed(client, session):
+def test_speaker_labels_can_be_renamed(client, session):
     sid, s = session
-    r = client.patch(f"/api/captions/session/{sid}/settings", json={"mic_labels": ["Prof.", "  Frage  ", "", "Panel"]})
-    assert r.status_code == 200 and r.json()["settings"]["mic_labels"] == ["Prof.", "Frage", "", "Panel"]
-    assert s.label_for(1) == "Prof." and s.label_for(3) == "Mic 3" and s.label_for(4) == "Panel"
-    too_many = client.patch(f"/api/captions/session/{sid}/settings", json={"mic_labels": ["a"] * 9})
-    assert too_many.status_code == 422
-
-
-def test_unnamed_mics_are_called_mic_n(client, session):
-    sid, s = session
-    s.settings = s.settings.model_copy(update={"mic_labels": ["Lecturer"]})
-    s.mics_used.update({1, 3})
-    s._on_event(final("Any questions?"), s.channel(1), 1)
-    s._on_event(final("Yes, about slide four."), s.channel(3), 1)
-    assert client.get(f"/api/captions/session/{sid}/transcript").text == (
-        "Lecturer: Any questions?\nMic 3: Yes, about slide four.\n")
-
-
-def test_sentence_times_come_from_the_audio_not_from_when_decoding_finished(session):
-    _, s = session
-    s.channel(1).offsets[1] = 100.0  # this recognizer's first sample was captured 100 s into the session
-    s.channel(2).offsets[1] = 101.0
-    s._on_event({**final("Later sentence, decoded first."), "start": 5.0, "end": 7.0}, s.channel(1), 1)
-    s._on_event({**final("Earlier one.", 1), "start": 1.0, "end": 2.5}, s.channel(2), 1)
-    assert [(u.start, u.end) for u in s.history] == [(105.0, 107.0), (102.0, 103.5)]
-    assert [i["text"] for i in s.transcript()] == ["Earlier one.", "Later sentence, decoded first."]
-
-
-def test_audio_buffered_before_the_model_started_counts_from_its_arrival(session):
-    _, s = session
-
-    async def run():
-        await s.feed(pcm16(silence(2.0)), mic=1)  # arrives while no recognizer runs yet
-        before = time.monotonic() - s.t0
-        await s.begin(1)
-        ch = s.channel(1)
-        offset = ch.offsets[ch.generation]
-        await s.end(flush=False)
-        return before, offset
-
-    before, offset = asyncio.run(run())
-    assert before - 2.0 - 0.01 <= offset <= before - 2.0 + 0.5
+    r = client.patch(f"/api/captions/session/{sid}/settings", json={"speakers": ["Prof.", "  Frage  "]})
+    assert r.status_code == 200 and r.json()["settings"]["speakers"] == ["Prof.", "Frage"]
+    r = client.patch(f"/api/captions/session/{sid}/settings", json={"speakers": ["", ""]})
+    assert r.json()["settings"]["speakers"] == ["Lecturer", "Audience"]
+    assert client.patch(f"/api/captions/session/{sid}/settings", json={"speakers": ["a", "b", "c"]}).status_code == 422
 
 
 def test_one_mic_picking_up_the_other_is_not_captioned_twice(session):
@@ -151,5 +107,5 @@ def test_live_lines_of_both_mics_are_kept_apart(session):
     s._on_event({"type": "partial", "utterance": 1, "committed": "lecturer", "tentative": "talks"}, s.channel(1), 1)
     s._on_event({"type": "partial", "utterance": 1, "committed": "student", "tentative": "asks"}, s.channel(2), 1)
     live = s.snapshot()["live"]
-    assert {lv["mic"] for lv in live} == {1, 2}
+    assert {lv["speaker"] for lv in live} == {1, 2}
     assert "lecturer talks" in s.latest_text() and "student asks" in s.latest_text()
