@@ -6,7 +6,7 @@ Speech recognition runs only on local models: audio never leaves this computer.
 | Model | Best for | Needs |
 |---|---|---|
 | NVIDIA Nemotron 3.5 ASR Streaming 0.6B | fastest and lightest | CPU is enough (~475 MB) |
-| Parakeet v3 (default) | fast, 25 European languages | CPU is enough (~465 MB) |
+| Parakeet v3 (default) | fast, 25 European languages | CPU is enough (~465 MB), much faster on an NVIDIA GPU |
 | Whisper large-v3-turbo / small | 99 languages | GPU recommended for turbo |
 | Mistral Voxtral Mini 4B Realtime | best accuracy | NVIDIA GPU (~16 GB), `pip install -r requirements-voxtral.txt`, ~9 GB download from Hugging Face |
 
@@ -42,13 +42,66 @@ Phones must be able to reach this computer (same Wi-Fi, and no client isolation 
 link is wrong, for example in Docker or behind a reverse proxy, set `PUBLIC_URL`. **Clear screen** and **End session**
 remove the text from the phones as well.
 
+## Several microphones
+
+Under **Microphones** in the console, **Add a microphone** adds up to `STT_MAX_MICS` (default 4), for example a
+clip-on microphone for the lecturer plus microphones in the room. Each one is captioned on its own. Give a
+microphone a name (e.g. "Lecturer") and its captions show that name; on an unnamed one the speakers are detected by
+their voices (see below), or it shows as "Mic 2", "Mic 3" … when speaker detection is off.
+When one microphone also picks up what another one captioned a moment ago, the copy is dropped. Turn off **Noise
+suppression and automatic volume** for a clip-on microphone: the browser's clean-up is meant for distant voices.
+
+## Who is speaking (speaker detection)
+
+On a microphone **without a name**, the captions say who is talking: "Speaker 1", "Speaker 2", … So one room
+microphone is enough to tell the lecturer and the students asking questions apart. A microphone **with a name**
+(e.g. "Lecturer") always shows that name, and its voice is recognised on the other microphones too.
+
+- **How:** every caption sentence gets a voiceprint from a small speaker model (3D-Speaker CAM++, ~30 MB,
+  downloaded once, ~0.1 s per sentence on a CPU), which is compared with the voices heard so far in the session.
+- **Correct it live:** under **Microphones → Speakers** the lecturer can give a speaker a name ("Speaker 2" → "Anna")
+  or merge two entries that are the same person. The change applies to everything already captioned, on every
+  screen and in the transcript.
+- **Limits:** a sentence gets one speaker, so two people talking without a pause between them share a label. Very
+  short replies ("Ja.", "Okay.") are given to the closest voice instead of starting a new one. A live line shows
+  its speaker once about 1.5 s of it has been heard.
+- **Tuning:** `STT_SPEAKER_THRESHOLD` (default 0.45). Check it on a test recording with
+  `python scripts/diarize_smoke.py recording.wav`, which prints the speaker of every sentence.
+- **Privacy:** voiceprints are biometric data. They exist only in the server's memory, are never written to disk,
+  logged or sent to viewers, and are deleted with the session (`tests/test_no_audio_on_disk.py` also checks this
+  with speaker detection on). Lecturers can switch detection off in the console, admins with `STT_DIARIZATION=false`.
+  Clear its use with your data protection officer.
+
+## Lecture server with an NVIDIA GPU
+
+Captions appear sooner when the model runs on a GPU: a live preview re-reads the sentence spoken so far, which takes
+a CPU seconds for long sentences but a GPU a few hundredths of a second. With several microphones, the GPU also
+decodes their sentences together in one batch.
+
+1. **Virtual machine:** the GPU must be passed through to the VM (PCIe passthrough or vGPU). Check with `nvidia-smi`
+   inside the VM.
+2. **Parakeet / Nemotron on Linux:** `pip install -r requirements.txt -r requirements-gpu.txt`. Whisper uses the
+   GPU without this. With 8 GB of VRAM, Parakeet, Nemotron and Whisper fit; Voxtral (~16 GB) does not.
+3. Run `python scripts/check_gpu.py`: it says whether the GPU is used and times one decode on GPU and CPU.
+4. In `.env` set `ENVIRONMENT=production` (no auto-restart when files change) and keep `STT_DEVICE=auto`, or set
+   `cuda` to refuse to start without the GPU.
+5. **Microphones from other computers need HTTPS:** browsers only allow the microphone on `https://` pages or on
+   `localhost`. If the lecturer console runs on a lecture-hall PC, put the server behind a reverse proxy with a TLS
+   certificate and set `PUBLIC_URL` to that `https://` address.
+
+The console shows how fast captions are under the microphones: **first words** (speech starts until the first words
+show) and **sentence done** (pause until the finished sentence shows). The knobs are `STT_PARTIAL_INTERVAL`,
+`STT_PARTIAL_MIN_S` and `STT_ENDPOINT_MS` in `.env`.
+
 ## Layout
 
 - `main.py` - run locally
 - `app/api/routes/captions.py` - REST + WebSocket API
-- `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), optional Claude cleanup, session manager
+- `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), speaker detection (`diarizer.py`), optional Claude cleanup, session manager
 - `app/templates/`, `frontend/static/` - console (`/`), overlay (`/overlay`) and the students' phone view (`/watch`, `/j/<code>`)
 - `scripts/stt_smoke.py` - run a WAV through a real local model and report speed
+- `scripts/check_gpu.py` - can the models use the NVIDIA GPU, and how fast is it
+- `scripts/diarize_smoke.py` - which speaker said each sentence of a WAV (to tune speaker detection)
 - `tests/` - `pip install -r requirements.txt && pytest`
 
 ## How we work
