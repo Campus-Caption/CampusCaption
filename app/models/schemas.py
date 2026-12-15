@@ -21,17 +21,7 @@ class SettingsPatch(BaseModel):
     local_model: str | None = None
     language: str | None = Field(None, pattern=r"^(auto|[a-z]{2})$")
     polish: bool | None = None
-    mic_labels: list[str] | None = None
-    diarize: bool | None = None
-
-
-
-class VoiceRename(BaseModel):
-    name: str = Field(max_length=60)
-
-
-class VoiceMerge(BaseModel):
-    into: int
+    speakers: list[str] | None = None
 
 
 class DesktopOverlayOptions(BaseModel):

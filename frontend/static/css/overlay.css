@@ -129,11 +129,3 @@ body[data-theme="contrast"] button { border-color: var(--text); }
 .jc-url { font-size: 1rem; color: #262626; }
 .jc-url:empty { display: none; }
 #b-join[aria-pressed="false"] { color: var(--secondary); }
-
-/* speakers 3-8 (several microphones, detected speakers) on the light and contrast themes */
-body[data-theme="light"], body[data-theme="transparent"] {
-  --speaker-3: #0b5cad; --speaker-4: #8a5a00; --speaker-5: #1b6e2d; --speaker-6: #7b1fa2; --speaker-7: #b23c00; --speaker-8: #00695c;
-}
-body[data-theme="contrast"] {
-  --speaker-3: #ffffff; --speaker-4: #ffe600; --speaker-5: #ffffff; --speaker-6: #ffe600; --speaker-7: #ffffff; --speaker-8: #ffe600;
-}

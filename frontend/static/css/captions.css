@@ -3,15 +3,7 @@
 .cap-scroll::-webkit-scrollbar { display: none; }
 .cap-line { margin: 0 0 .35em; line-height: 1.35; overflow-wrap: anywhere; }
 .cap-line.live .tentative { opacity: .6; }
-/* Speaker tag once several speakers are told apart: bold text label plus a colour, never colour alone.
-   Eight colours (data-color 1-8, then they repeat). The defaults are for dark backgrounds (4.5:1 or more on
-   black); light and high-contrast themes override --speaker-N. */
-.cap-speaker { font-weight: 800; font-size: .8em; letter-spacing: .02em; color: var(--sp, currentColor); }
-.cap-line[data-color="1"] { --sp: var(--speaker-1, #ff0350); }
-.cap-line[data-color="2"] { --sp: var(--speaker-2, #d4d4d4); }
-.cap-line[data-color="3"] { --sp: var(--speaker-3, #4fc3f7); }
-.cap-line[data-color="4"] { --sp: var(--speaker-4, #ffd54f); }
-.cap-line[data-color="5"] { --sp: var(--speaker-5, #81c784); }
-.cap-line[data-color="6"] { --sp: var(--speaker-6, #ce93d8); }
-.cap-line[data-color="7"] { --sp: var(--speaker-7, #ff8a65); }
-.cap-line[data-color="8"] { --sp: var(--speaker-8, #4db6ac); }
+/* Speaker tag once two microphones are used: bold text label plus a colour, never colour alone. */
+.cap-speaker { font-weight: 800; font-size: .8em; letter-spacing: .02em; }
+.cap-line[data-speaker="1"] .cap-speaker { color: var(--speaker-1, #ff0350); }
+.cap-line[data-speaker="2"] .cap-speaker { color: var(--speaker-2, #d4d4d4); }
