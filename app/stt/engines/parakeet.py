@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import shutil
 import tarfile
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -42,40 +43,35 @@ def download_archive(model_dir: Path, folder_name: str, url: str, files: tuple[s
     if model_ready(folder, files):
         return folder
     model_dir.mkdir(parents=True, exist_ok=True)
-    archive = model_dir / (folder_name + ".tar.bz2.part")
-    log.info("Downloading %s to %s", label, model_dir)
-    with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30.0, read=120.0)) as r:
-        r.raise_for_status()
-        total = int(r.headers.get("content-length") or 0)
-        done = 0
-        with open(archive, "wb") as fh:
-            for chunk in r.iter_bytes(1 << 20):
-                fh.write(chunk)
-                done += len(chunk)
-                if progress and total:
-                    progress(min(0.95, done / total * 0.95), "Loading model")
-    if progress:
-        progress(0.96, "Unpacking model")
-    tmp = model_dir / (folder_name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir()
-    wanted = {f"{folder_name}/{f}" for f in files}
-    try:
+    # Keep temporary paths short on Windows, even for long Nemotron release names.
+    with tempfile.TemporaryDirectory(dir=model_dir) as tmp:
+        archive = Path(tmp) / "model.tar.bz2"
+        log.info("Downloading %s to %s", label, model_dir)
+        with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30.0, read=120.0)) as r:
+            r.raise_for_status()
+            total = int(r.headers.get("content-length") or 0)
+            done = 0
+            with archive.open("wb") as fh:
+                for chunk in r.iter_bytes(1 << 20):
+                    fh.write(chunk)
+                    done += len(chunk)
+                    if progress and total:
+                        progress(min(0.95, done / total * 0.95), "Loading model")
+        if progress:
+            progress(0.96, "Unpacking model")
+        src = Path(tmp) / "model"
+        src.mkdir()
+        # Only write to known local filenames, never to paths supplied by the archive.
+        wanted = {f"{folder_name}/{f}": src / f for f in files}
         with tarfile.open(archive, "r:bz2") as tar:
             for member in tar:
-                target = (tmp / member.name).resolve()
-                if tmp.resolve() not in target.parents and target != tmp.resolve():
-                    raise RuntimeError(f"Unsafe path in model archive: {member.name}")
                 if member.isreg() and member.name in wanted:
-                    tar.extract(member, tmp)
-        src = tmp / folder_name
+                    with tar.extractfile(member) as source, wanted[member.name].open("wb") as target:
+                        shutil.copyfileobj(source, target)
         if not model_ready(src, files):
             raise RuntimeError("Model archive is missing expected files")
         shutil.rmtree(folder, ignore_errors=True)
         src.rename(folder)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-        archive.unlink(missing_ok=True)
     return folder
 
 
