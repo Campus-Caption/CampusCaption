@@ -27,7 +27,7 @@ MAX_HISTORY = 3000
 MAX_MICS = 2                  # e.g. lecturer lav mic + audience mic
 CROSSTALK_WINDOW_S = 6.0      # a sentence repeated by the other mic within this window is a duplicate
 CROSSTALK_SIMILARITY = 0.8
-SNAPSHOT_HISTORY = 20         # sentences a projector / reconnecting viewer gets; phones ask for a word count instead
+SNAPSHOT_HISTORY = 20         # default sentence count for reconnecting viewers; phones request a word count
 # Room codes students type on a phone: no 0/O, 1/I/L, so nothing can be misread off a projector.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 6

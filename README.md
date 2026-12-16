@@ -1,6 +1,6 @@
 # CampusCaption
 
-Live captions for campus lectures or events. Speak into a microphone, captions appear on a beamer or any screen.
+Live captions for campus lectures or events. Follow the lecture in the console, on the desktop or on a phone.
 Speech recognition runs only on local models: audio never leaves this computer.
 
 | Model | Best for | Needs |
@@ -12,7 +12,7 @@ Speech recognition runs only on local models: audio never leaves this computer.
 
 **Lecturer password (optional).** With `LECTURER_SECRET` set in `.env`, starting, changing, clearing, exporting and
 ending captions (and streaming the microphone) need that password; the console asks for it once per browser tab.
-Viewers (overlay, caption feed, phones) never need it. If it is empty, there is no password: anyone who can reach the
+Students following the live feed never need it. If it is empty, there is no password: anyone who can reach the
 server can control the captions.
 
 **No audio on disk.** Audio only lives in RAM. `tests/test_no_audio_on_disk.py` streams audio through the whole
@@ -24,7 +24,7 @@ pipeline and fails if any file is written or any audio shows up in the logs.
 2. Optional: edit `.env` (created automatically), e.g. `LECTURER_SECRET=` or `STT_LOCAL_MODEL=`.
 3. Open http://127.0.0.1:8080/, choose a speech model, press **Start captions**, allow the microphone.
    `run.bat` downloads the Parakeet model (~465 MB) once during setup and loads it at startup, so the first caption is instant.
-4. **Open overlay** shows the captions for the beamer.
+4. On supported computers, **Desktop overlay** displays captions over other applications.
 
 Manual start: `pip install -r requirements.txt` then `python main.py`. Docker: `docker compose up --build`.
 
@@ -34,8 +34,7 @@ Students can follow the captions on their own phones, with no app and no account
 and colours. A student who joins late sees the last 100 words and can scroll back through the last 500.
 
 1. In `.env` set `HOST=0.0.0.0` (and optionally a `LECTURER_SECRET`), then restart. Windows asks once whether to allow Python through the firewall: allow it for private networks.
-2. In the console, **Share with students** shows a room code (e.g. `K7P-42Q`) and a QR code. The caption screen
-   on the projector shows them in a corner too (press `j` to hide it).
+2. Select **Share with students** in the console to show a room code (e.g. `K7P-42Q`), a QR code and a link you can copy.
 3. Students scan the QR code, or open `http://<this computer>:8080/watch` and type the code.
 
 Phones must be able to reach this computer (same Wi-Fi, and no client isolation on that network). If the address in the join
@@ -47,7 +46,7 @@ remove the text from the phones as well.
 - `main.py` - run locally
 - `app/api/routes/captions.py` - REST + WebSocket API
 - `app/stt/` - speech pipeline: VAD, segmenter, local engines (Nemotron / Parakeet / Whisper / Voxtral), optional Claude cleanup, session manager
-- `app/templates/`, `frontend/static/` - console (`/`), overlay (`/overlay`) and the students' phone view (`/watch`, `/j/<code>`)
+- `app/templates/`, `frontend/static/` - console (`/`) and the students' phone view (`/watch`, `/j/<code>`)
 - `scripts/stt_smoke.py` - run a WAV through a real local model and report speed
 - `tests/` - `pip install -r requirements.txt && pytest`
 

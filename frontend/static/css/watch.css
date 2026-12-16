@@ -86,12 +86,12 @@ body[data-theme="contrast"] :focus-visible { outline-color: #ffffff; }
 .feed {
   flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
   padding: 16px 16px max(72px, env(safe-area-inset-bottom)); font-size: var(--fs); font-weight: 500;
-  /* the projector hides the scrollbar; a reader on a phone needs it, and jumps must not animate (see watch.js) */
+  /* Show the scrollbar on phones and keep jumps instant (see watch.js). */
   scroll-behavior: auto; scrollbar-width: thin; overscroll-behavior: contain;
 }
 .feed::-webkit-scrollbar { display: block; width: 6px; }
 .feed::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 3px; }
-.feed > :first-child { margin-top: auto; } /* short text sits at the bottom, like on the projector */
+.feed > :first-child { margin-top: auto; } /* Keep short text at the bottom. */
 .feed .cap-line { line-height: 1.45; margin: 0 0 .55em; max-width: 40em; }
 .feed .cap-line.live .tentative { opacity: .65; }
 .feed:focus-visible { outline-offset: -3px; }

@@ -103,10 +103,6 @@ async function errorMessage(res) {
 }
 
 // ------------------------------------------------------------------ session + feed
-const overlayUrl = (extra = "") => `${location.origin}/overlay?session=${S.sessionId}${extra}`;
-
-// The caption screen can be opened before captions start: the first click creates the session.
-// The window is opened synchronously (so pop-up blockers allow it) and pointed at the session once it exists.
 function setDesktopButton(open) {
   S.desktopOpen = !!open;
   const btn = $("desktop-overlay");
@@ -139,18 +135,8 @@ async function toggleDesktopOverlay() {
   }
 }
 
-async function openCaptionScreen(e) {
-  if (S.sessionId) return; // the link already points at the session
-  e.preventDefault();
-  const win = window.open("about:blank", "_blank");
-  if (await ensureSession()) {
-    if (win) win.location.href = overlayUrl(); else location.assign(overlayUrl());
-  } else if (win) {
-    win.close();
-  }
-}
-// Several buttons call this (Start, caption screen, Copy link, Share with students); a double click must not
-// create two sessions, so concurrent calls share one request.
+// Starting captions, opening the desktop overlay and sharing all use the same session.
+// Share the pending request so concurrent clicks cannot create duplicate sessions.
 let creating = null;
 function ensureSession() {
   if (S.sessionId) return Promise.resolve(true);
@@ -166,7 +152,6 @@ async function createSession() {
   S.sessionId = created.session_id;
   S.code = created.code; S.joinUrl = created.join_url;
   showStudentsButton();
-  $("overlay-link").href = overlayUrl();
   $("share").hidden = false;
   S.feed = CaptionFeed.connect(S.sessionId, { onEvent: onFeed });
   return true;
@@ -389,7 +374,7 @@ function stop() {
 // ------------------------------------------------------------------ wiring
 async function endSession() {
   if (!S.sessionId) return;
-  if (!confirm("End this session? Captions stop, the caption screen disconnects, and the transcript is downloaded.")) return;
+  if (!confirm("End this session? Captions will stop for everyone and the transcript will download.")) return;
   stop();
   const sid = S.sessionId;
   try {
@@ -402,7 +387,6 @@ async function endSession() {
   S.code = S.joinUrl = null; showStudentsButton();
   setDesktopButton(false);
   renderer.reset(); $("share").hidden = true; $("stats").textContent = "";
-  $("overlay-link").href = "/overlay";
 }
 
 function saveBlob(blob, name) {
@@ -449,13 +433,11 @@ async function init() {
   $("remove-mic").onclick = () => { setSecondMic(false); $("add-mic").focus(); };
 
   $("clear").onclick = async () => { if (S.sessionId) await api(`/api/captions/session/${S.sessionId}/clear`, { method: "POST" }); else renderer.reset(); };
-  $("overlay-link").addEventListener("click", openCaptionScreen);
   if (S.info.desktop_overlay?.available) {
     $("desktop-overlay").hidden = false;
     setDesktopButton(S.info.desktop_overlay.open);
     $("desktop-overlay").onclick = toggleDesktopOverlay;
   }
-  $("copy-link").onclick = async (e) => { if (await ensureSession()) copy(overlayUrl(), e.target); };
   $("share-students").onclick = openShare;
   $("share-copy").onclick = (e) => copy(S.joinUrl, e.target);
   $("export").onclick = exportTranscript;
