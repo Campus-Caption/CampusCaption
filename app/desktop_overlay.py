@@ -243,6 +243,7 @@ class DesktopOverlayManager:
 
             proc = subprocess.Popen(
                 [sys.executable, "-m", "app.desktop_overlay"],
+                cwd=Path(__file__).resolve().parent.parent,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

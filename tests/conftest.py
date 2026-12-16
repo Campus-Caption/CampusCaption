@@ -11,6 +11,9 @@ os.chdir(ROOT)
 os.environ.update({
     "STT_MODEL_DIR": os.path.join(tempfile.gettempdir(), "campuscaption-test-models"),
     "ANTHROPIC_API_KEY": "test-anthropic-key",
+    "LECTURER_SECRET": "",  # override a developer's .env
+    "HOST": "127.0.0.1",
+    "PUBLIC_URL": "",
 })
 
 import pytest  # noqa: E402

@@ -170,7 +170,23 @@ async function openShare() {
   $("share-dialog").showModal();
 }
 
+// Drop this tab's link to a session that was ended or no longer exists (e.g. the server restarted).
+function forgetSession() {
+  S.feed?.close(); S.feed = null; S.sessionId = null;
+  S.code = S.joinUrl = null; showStudentsButton();
+  setDesktopButton(false);
+  $("share").hidden = true; $("stats").textContent = "";
+  if ($("share-dialog").open) $("share-dialog").close();
+}
+function sessionLost() {
+  if (!S.sessionId) return;
+  stop();
+  forgetSession();
+  notice("The session no longer exists. Please start again.", "error");
+}
+
 function onFeed(ev) {
+  if (ev.type === "error" && ev.fatal) return sessionLost();
   if (renderer.apply(ev)) return;
   if (ev.type === "snapshot") setState(ev.status);
   else if (ev.type === "status") setState(ev);
@@ -290,7 +306,7 @@ async function openIngest(n) {
       notice("Lecturer password required.", "error"); stop(); return;
     }
     if (e.code === 4409) { notice(`Microphone ${n} of this session is already running in another window.`, "error"); stop(); return; }
-    if (e.code === 4404) { notice("The session no longer exists. Please start again.", "error"); S.sessionId = null; stop(); return; }
+    if (e.code === 4404) { sessionLost(); return; }
     m.retry += 1;
     if (m.retry > 8) { notice("Lost connection to the server.", "error"); stop(); return; }
     $("state-detail").textContent = "Reconnecting…";
@@ -305,14 +321,25 @@ async function startMic(n) {
   await openIngest(n);
 }
 
+// Resolves once the server has captioned what was still in flight ("stopped"), so a transcript fetched
+// afterwards includes the last sentence.
 function stopMic(n) {
   const m = S.mics[n];
   clearInterval(m.pingTimer);
-  if (m.ws && m.ws.readyState === 1) m.ws.send(JSON.stringify({ type: "stop" }));
   const ws = m.ws; m.ws = null; m.ready = false; m.stats = null;
-  setTimeout(() => ws && ws.close(), 400);
+  let flushed = Promise.resolve();
+  if (ws && ws.readyState === 1) {
+    flushed = new Promise((resolve) => {
+      const done = () => { clearTimeout(timer); ws.close(); resolve(); };
+      const timer = setTimeout(done, 5000);
+      ws.addEventListener("message", (e) => { if (JSON.parse(e.data).type === "stopped") done(); });
+      ws.addEventListener("close", done);
+      ws.send(JSON.stringify({ type: "stop" }));
+    });
+  } else ws?.close();
   closeMic(n);
   showStats();
+  return flushed;
 }
 
 function showStats() {
@@ -367,26 +394,25 @@ async function start() {
 function stop() {
   S.wantOn = false;
   S.running = false;
-  [1, 2].forEach(stopMic);
+  const flushed = Promise.all([1, 2].map(stopMic));
   setState({ state: "idle", message: "" });
+  return flushed;
 }
 
 // ------------------------------------------------------------------ wiring
 async function endSession() {
   if (!S.sessionId) return;
   if (!confirm("End this session? Captions will stop for everyone and the transcript will download.")) return;
-  stop();
   const sid = S.sessionId;
+  await stop();
   try {
     // the session (and its transcript) is deleted on the server below, so download the transcript first
     const t = await api(`/api/captions/session/${sid}/transcript`);
     if (t.ok) saveBlob(await t.blob(), "captions.txt");
   } catch { /* ending the session matters more than the download */ }
   await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
-  S.feed?.close(); S.feed = null; S.sessionId = null;
-  S.code = S.joinUrl = null; showStudentsButton();
-  setDesktopButton(false);
-  renderer.reset(); $("share").hidden = true; $("stats").textContent = "";
+  forgetSession();
+  renderer.reset();
 }
 
 function saveBlob(blob, name) {
@@ -437,6 +463,11 @@ async function init() {
     $("desktop-overlay").hidden = false;
     setDesktopButton(S.info.desktop_overlay.open);
     $("desktop-overlay").onclick = toggleDesktopOverlay;
+    // the overlay has its own close button: re-check when the lecturer comes back to this tab
+    window.addEventListener("focus", async () => {
+      const r = await fetch("/api/captions/engines").catch(() => null);
+      if (r?.ok) setDesktopButton((await r.json()).desktop_overlay?.open);
+    });
   }
   $("share-students").onclick = openShare;
   $("share-copy").onclick = (e) => copy(S.joinUrl, e.target);

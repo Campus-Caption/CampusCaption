@@ -1,3 +1,4 @@
+import re
 import wave
 from pathlib import Path
 
@@ -21,7 +22,7 @@ def test_only_local_models_are_offered_and_keys_never_leak(client):
     assert "test-anthropic-key" not in str(data)
     text = str(data).lower()
     assert "openai" not in text and "audio is sent" not in text and "api_key" not in text
-    assert data["privacy"] == "Audio never leaves this computer."
+    assert data["privacy"] == "Audio is processed only by this CampusCaption server, never recorded or sent to third parties."
 
 
 def test_no_auth_routes_remain(client):
@@ -149,3 +150,25 @@ def test_obs_features_are_gone(client):
     assert client.get(f"/api/captions/session/{sid}/latest").status_code in (404, 405)
     console = client.get("/").text
     assert "copy-obs" not in console and "OBS" not in console
+
+
+def test_every_static_file_the_pages_use_exists(client):
+    """A missing logo or icon sheet must fail the tests, not show up as a blank spot in the browser."""
+    seen, todo = set(), ["/", "/watch"]
+    while todo:
+        page = client.get(todo.pop())
+        assert page.status_code == 200, page.url
+        for ref in re.findall(r"""/static/[\w./-]+""", page.text):
+            if ref not in seen:
+                seen.add(ref)
+                if ref.endswith((".css", ".js")):
+                    todo.append(ref)
+                else:
+                    assert client.get(ref).status_code == 200, ref
+    assert {"/static/img/logo.svg", "/static/img/favicon.svg", "/static/img/interface.svg"} <= seen
+
+
+def test_server_listens_on_the_network_by_default(monkeypatch):
+    from app.core.config import Settings
+    monkeypatch.delenv("HOST", raising=False)
+    assert Settings(_env_file=None).host == "0.0.0.0"

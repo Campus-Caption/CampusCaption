@@ -468,7 +468,7 @@ class SessionManager:
         c = self.cfg
         return {
             "models": [self.models.status(k) for k in LOCAL_MODELS],
-            "privacy": "Audio never leaves this computer.",
+            "privacy": "Audio is processed only by this CampusCaption server, never recorded or sent to third parties.",
             "polish": {"available": self.polisher is not None, "model": c.claude_model,
                        "reason": "" if self.polisher else "ANTHROPIC_API_KEY is missing",
                        "privacy": "Finished sentences (text only) are sent to Anthropic."},

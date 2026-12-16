@@ -33,7 +33,7 @@ Manual start: `pip install -r requirements.txt` then `python main.py`. Docker: `
 Students can follow the captions on their own phones, with no app and no account. They can choose the text size
 and colours. A student who joins late sees the last 100 words and can scroll back through the last 500.
 
-1. In `.env` set `HOST=0.0.0.0` (and optionally a `LECTURER_SECRET`), then restart. Windows asks once whether to allow Python through the firewall: allow it for private networks.
+1. The server listens on the network by default (`HOST=0.0.0.0`; set `127.0.0.1` for this computer only). Windows asks once whether to allow Python through the firewall: allow it for private networks.
 2. Select **Share with students** in the console to show a room code (e.g. `K7P-42Q`), a QR code and a link you can copy.
 3. Students scan the QR code, or open `http://<this computer>:8080/watch` and type the code.
 

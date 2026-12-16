@@ -41,8 +41,8 @@ class Settings(BaseSettings):
     lecturer_secret: str = ""
 
     # --- Network (python main.py) -----------------------------------------------
-    # 127.0.0.1 = only this computer. 0.0.0.0 = students' phones on the same network can join.
-    host: str = "127.0.0.1"
+    # 0.0.0.0 = students' phones on the same network can join (default). 127.0.0.1 = only this computer.
+    host: str = "0.0.0.0"
     port: int = 8080
     # Address students open (join link and QR code), e.g. http://192.168.1.20:8080. Empty = detected automatically.
     public_url: str = ""
