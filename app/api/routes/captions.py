@@ -11,7 +11,7 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import ValidationError
 
 from app.core.config import get_settings, url_is_loopback
-from app.desktop_overlay import DesktopOverlayManager
+from app.desktop_overlay import DesktopOverlayManager, launcher_source
 from app.models.schemas import CaptionSession as CaptionSessionOut, DesktopOverlayOptions, SessionCreate, SettingsPatch
 from app.stt import export
 from app.stt.manager import CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
@@ -208,6 +208,16 @@ async def open_desktop_overlay(body: DesktopOverlayOptions | None = None,
 async def close_desktop_overlay(desktop: DesktopOverlayManager = Depends(get_desktop_overlay)):
     """Close the native desktop caption bar if open."""
     return await desktop.close()
+
+
+@router.get("/session/{session_id}/desktop-overlay.pyw")
+def desktop_overlay_launcher(request: Request, s: CaptionSession = Depends(owned_session)):
+    """The desktop caption bar as a Python script for the lecturer's own computer, used when this server cannot
+    open a window itself (e.g. a GPU machine reached through an SSH tunnel). It reads this session through the
+    address the console is using, so it works wherever the console works."""
+    return Response(launcher_source(str(request.base_url), s.id), media_type="text/x-python; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="CampusCaption-overlay.pyw"',
+                             "Cache-Control": "no-store"})
 
 
 @router.get("/session/{session_id}/transcript")

@@ -16,7 +16,8 @@
       <h1>Lecturer console</h1>
     </div>
     <div class="caption-actions" role="group" aria-label="Display and share captions">
-      <!-- Native transparent desktop bar (tkinter, app/desktop_overlay.py); shown when the server can open it -->
+      <!-- Native transparent desktop bar (tkinter, app/desktop_overlay.py): opened by the server when it runs on this
+           computer, otherwise downloaded as a small script that runs here -->
       <button id="desktop-overlay" type="button" aria-pressed="false" hidden>Desktop overlay</button>
       <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
       <button id="share-students" type="button" class="students" aria-haspopup="dialog">Share with students</button>

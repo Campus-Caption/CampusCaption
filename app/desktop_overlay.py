@@ -1,8 +1,12 @@
 """Native transparent, frameless desktop caption overlay using Python's built-in tkinter.
 
-No extra desktop app or pip packages required: when CampusCaption runs locally on the lecturer's
-computer, the FastAPI server spawns this module as a lightweight subprocess (`python -m app.desktop_overlay`)
-and streams caption events over stdin as newline-delimited JSON.
+No extra desktop app or pip packages required. Two ways to run it:
+
+* Server on the lecturer's computer: the FastAPI server spawns this module as a subprocess
+  (`python -m app.desktop_overlay`) and streams caption events over stdin as newline-delimited JSON.
+* Server elsewhere (e.g. a GPU machine reached through an SSH tunnel): the console downloads this file as
+  CampusCaption-overlay.pyw with REMOTE_URL / REMOTE_SESSION filled in. Run on the lecturer's laptop, it polls
+  the session over HTTP. This file therefore imports only the standard library at module level.
 """
 from __future__ import annotations
 
@@ -15,6 +19,10 @@ import queue
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +39,11 @@ THEME_LABELS = {
     "contrast": "Contrast",
 }
 CHROMA_KEY = "#010203"  # near-black key color rendered 100% transparent on Windows
+
+# Filled in by the server when the console downloads this file as a launcher (see the module docstring).
+REMOTE_URL = ""
+REMOTE_SESSION = ""
+POLL_INTERVAL_S = 0.4
 
 
 def desktop_overlay_available() -> bool:
@@ -680,10 +693,42 @@ class DesktopOverlayApp:
         except Exception:
             pass
 
-    def run(self) -> None:
-        threading.Thread(target=self._stdin_reader, daemon=True).start()
+    def run(self, source: Any = None) -> None:
+        """`source(queue)` feeds caption events in a background thread; default: JSON lines on stdin."""
+        if source is None:
+            threading.Thread(target=self._stdin_reader, daemon=True).start()
+        else:
+            threading.Thread(target=source, args=(self.events,), daemon=True).start()
         self.root.after(30, self._poll_queue)
         self.root.mainloop()
+
+
+def poll_session(base_url: str, session_id: str, out: queue.Queue, *, interval: float = POLL_INTERVAL_S,
+                 stop: threading.Event | None = None, opener: Any = urllib.request.urlopen) -> None:
+    """Remote mode: fetch the session snapshot over HTTP and queue it whenever it changed. Stops after the
+    session is gone (404), leaving the last captions on screen."""
+    url = f"{base_url.rstrip('/')}/api/captions/session/{urllib.parse.quote(session_id, safe='')}"
+    last = None
+    failures = 0
+    while not (stop and stop.is_set()):
+        try:
+            with opener(url, timeout=5) as resp:
+                ev = json.loads(resp.read().decode("utf-8"))
+            failures = 0
+            key = json.dumps(ev, sort_keys=True)
+            if key != last:
+                last = key
+                out.put(ev)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                out.put({"type": "ended"})
+                return
+        except (urllib.error.URLError, OSError, ValueError):
+            failures += 1
+            if failures == 3:  # say so once, instead of a frozen-looking bar
+                out.put({"type": "status", "state": "loading",
+                         "message": "Can't reach CampusCaption. Is the console (or SSH tunnel) still open?"})
+        time.sleep(interval)
 
 
 def run_overlay() -> None:
@@ -691,5 +736,26 @@ def run_overlay() -> None:
     DesktopOverlayApp().run()
 
 
+def run_remote(base_url: str, session_id: str) -> None:
+    _enable_windows_dpi_awareness()
+    DesktopOverlayApp().run(lambda q: poll_session(base_url, session_id, q))
+
+
+def launcher_source(base_url: str, session_id: str) -> str:
+    """This file with the server address and session filled in, for the console's download."""
+    src = Path(__file__).read_text(encoding="utf-8")
+    src = src.replace('REMOTE_URL = ""', f"REMOTE_URL = {json.dumps(base_url.rstrip('/'))}", 1)
+    return src.replace('REMOTE_SESSION = ""', f"REMOTE_SESSION = {json.dumps(session_id)}", 1)
+
+
 if __name__ == "__main__":
-    run_overlay()
+    import argparse
+
+    parser = argparse.ArgumentParser(description="CampusCaption desktop caption bar")
+    parser.add_argument("--url", default=REMOTE_URL, help="CampusCaption address, e.g. http://localhost:8080")
+    parser.add_argument("--session", default=REMOTE_SESSION, help="session id to show")
+    args = parser.parse_args()
+    if args.url and args.session:
+        run_remote(args.url, args.session)
+    else:
+        run_overlay()

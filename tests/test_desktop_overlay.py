@@ -160,3 +160,81 @@ def test_desktop_overlay_requires_lecturer_secret_when_set(client, monkeypatch):
     finally:
         monkeypatch.delenv("LECTURER_SECRET", raising=False)
         get_settings.cache_clear()
+
+
+# --------------------------------------------------------------------------- remote mode (server on another machine)
+import ast
+import queue
+import threading
+import urllib.error
+
+
+class _Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_launcher_is_a_standalone_script_with_the_session_filled_in(client):
+    sid = client.post("/api/captions/session").json()["session_id"]
+    r = client.get(f"/api/captions/session/{sid}/desktop-overlay.pyw")
+    assert r.status_code == 200
+    assert 'filename="CampusCaption-overlay.pyw"' in r.headers["content-disposition"]
+    tree = ast.parse(r.text)
+    values = {n.targets[0].id: n.value.value for n in tree.body
+              if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Constant)}
+    assert values["REMOTE_URL"] == "http://testserver" and values["REMOTE_SESSION"] == sid
+    # runs on a laptop without this project: only the standard library at module level
+    imported = {a.name.split(".")[0] for n in tree.body if isinstance(n, ast.Import) for a in n.names}
+    imported |= {n.module.split(".")[0] for n in tree.body if isinstance(n, ast.ImportFrom) and n.module}
+    assert "app" not in imported and imported <= {"__future__", "asyncio", "importlib", "json", "logging", "os", "queue",
+                                                  "subprocess", "sys", "threading", "time", "urllib", "pathlib", "typing"}
+    assert client.get("/api/captions/session/nope/desktop-overlay.pyw").status_code == 404
+
+
+def test_console_offers_the_launcher_when_the_server_cannot_open_a_window(client, monkeypatch):
+    monkeypatch.setattr(mod, "desktop_overlay_available", lambda: False)
+    assert client.get("/api/captions/engines").json()["desktop_overlay"]["available"] is False
+    js = client.get("/static/js/console.js").text
+    assert "desktop-overlay.pyw" in js and "downloadDesktopOverlay" in js
+
+
+def test_poll_session_queues_changes_only_and_stops_when_the_session_is_gone():
+    snap = {"type": "snapshot", "history": [{"utterance": 1, "text": "Hallo.", "speaker": 1}], "live": []}
+    replies = [snap, snap, {**snap, "history": snap["history"] + [{"utterance": 2, "text": "Weiter.", "speaker": 1}]}, 404]
+    urls = []
+
+    def opener(url, timeout):
+        urls.append(url)
+        reply = replies.pop(0)
+        if reply == 404:
+            raise urllib.error.HTTPError(url, 404, "gone", {}, None)
+        return _Resp(json.dumps(reply).encode())
+
+    q: queue.Queue = queue.Queue()
+    mod.poll_session("http://localhost:8080/", "s 1", q, interval=0, opener=opener)
+    events = [q.get_nowait() for _ in range(q.qsize())]
+    assert urls[0] == "http://localhost:8080/api/captions/session/s%201"
+    assert [e["type"] for e in events] == ["snapshot", "snapshot", "ended"]  # the unchanged repeat was skipped
+    st = mod.CaptionOverlayState()
+    for e in events:
+        st.apply(e)
+    assert [i["text"] for i in st.visible_items()] == ["Hallo.", "Weiter."]
+
+
+def test_poll_session_reports_once_when_the_server_is_unreachable():
+    stop = threading.Event()
+    calls = []
+
+    def opener(url, timeout):
+        calls.append(1)
+        if len(calls) >= 5:
+            stop.set()
+        raise urllib.error.URLError("refused")
+
+    q: queue.Queue = queue.Queue()
+    mod.poll_session("http://localhost:8080", "s", q, interval=0, stop=stop, opener=opener)
+    events = [q.get_nowait() for _ in range(q.qsize())]
+    assert len(events) == 1 and "reach CampusCaption" in events[0]["message"]

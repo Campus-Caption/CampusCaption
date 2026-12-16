@@ -135,6 +135,22 @@ async function toggleDesktopOverlay() {
   }
 }
 
+async function downloadDesktopOverlay() {
+  const btn = $("desktop-overlay");
+  btn.disabled = true;
+  try {
+    if (!(await ensureSession())) return;
+    const res = await api(`/api/captions/session/${S.sessionId}/desktop-overlay.pyw`);
+    if (!res.ok) { notice(await errorMessage(res), "error"); return; }
+    saveBlob(await res.blob(), "CampusCaption-overlay.pyw");
+    notice("Open CampusCaption-overlay.pyw from your downloads (needs Python on this computer). It shows this "
+      + "session's captions on top of your other windows: drag it to move, hover for size and colour, ✕ to close. "
+      + "Keep this console open. After ending the session, download it again for the next one.", "info");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // Starting captions, opening the desktop overlay and sharing all use the same session.
 // Share the pending request so concurrent clicks cannot create duplicate sessions.
 let creating = null;
@@ -459,8 +475,11 @@ async function init() {
   $("remove-mic").onclick = () => { setSecondMic(false); $("add-mic").focus(); };
 
   $("clear").onclick = async () => { if (S.sessionId) await api(`/api/captions/session/${S.sessionId}/clear`, { method: "POST" }); else renderer.reset(); };
-  if (S.info.desktop_overlay?.available) {
-    $("desktop-overlay").hidden = false;
+  $("desktop-overlay").hidden = false;
+  if (!S.info.desktop_overlay?.available) {
+    // the server can't open a window here (e.g. it runs on another machine): run the bar on this computer instead
+    $("desktop-overlay").onclick = downloadDesktopOverlay;
+  } else {
     setDesktopButton(S.info.desktop_overlay.open);
     $("desktop-overlay").onclick = toggleDesktopOverlay;
     // the overlay has its own close button: re-check when the lecturer comes back to this tab
