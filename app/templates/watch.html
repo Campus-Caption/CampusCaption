@@ -8,14 +8,27 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700;800&display=swap" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect y=%223%22 width=%2216%22 height=%224%22 fill=%22%23000000%22/%3E%3Crect y=%229%22 width=%2210%22 height=%224%22 fill=%22%23ff0350%22/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/static/img/favicon.svg" />
   <link rel="stylesheet" href="/static/css/captions.css" />
-  <link rel="stylesheet" href="/static/css/watch.css" />
+  <link rel="stylesheet" href="/static/css/watch.css?v=2" />
 </head>
 <!-- Students' phone view: join with a room code, read the whole lecture so far, pick a text size. -->
 <body data-theme="dark" data-size="m">
   <header class="bar">
-    <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span><span class="brand-name">CampusCaption</span></span>
+    <span class="brand" role="img" aria-label="CampusCaption">
+      <svg class="brand-logo" width="32" height="25" viewBox="0 0 538 406" fill="currentColor" aria-hidden="true">
+        <path d="M259 234A145 145 0 0 1 405 89L412 74L428 81L399 149A85 85 0 0 0 314 234Z"/>
+        <path d="M293 329Q310 306 317 266A85 85 0 0 0 471 284L518 320A145 145 0 0 1 293 329Z"/>
+        <path d="M438 91Q459 98 478 91Q496 131 538 157L471 128A12 12 0 1 0 466 140L532 168Q483 151 447 169Q433 155 416 146Z"/>
+        <g fill="#ff0050">
+          <path d="M258 234A83 83 0 1 1 249 187Q259 155 281 132A145 145 0 1 0 90 348Q84 385 51 405Q111 407 144 375C231 394 315 326 315 234Z"/>
+          <path d="M0 91L120 0L264 12L217 48Q134 28 59 94Z"/>
+          <path d="M67 93Q128 38 209 52L216 82Q136 66 75 121Z"/>
+          <path d="M26 84H39V115Q49 123 40 132L46 157H19L25 132Q16 123 26 115Z"/>
+        </g>
+      </svg>
+      <span class="brand-name">CampusCaption</span>
+    </span>
     <p id="badge" class="badge" data-state="connecting" aria-live="polite">
       <span class="lamp" aria-hidden="true"></span><span id="badge-text">Connecting…</span>
     </p>
@@ -52,7 +65,7 @@
              spellcheck="false" maxlength="9" placeholder="K7P-42Q" required />
       <button type="submit" class="primary">Join</button>
     </form>
-    <p class="hint">The code is on the projector, or scan its QR code with your camera.</p>
+    <p class="hint">Enter the room code from your lecturer or scan the QR code with your camera.</p>
   </main>
 
   <main id="watch" class="watch" hidden>

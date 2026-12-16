@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>CampusCaption Console</title>
-  <link rel="icon" type="image/png" href="/static/img/campuscaption-logo.png" />
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/static/img/favicon.svg" />
   <link rel="stylesheet" href="/static/css/theme.css" />
   <link rel="stylesheet" href="/static/css/captions.css" />
   <link rel="stylesheet" href="/static/css/console.css" />
@@ -15,11 +15,9 @@
       <span class="wordmark"><span class="brand-mark" aria-hidden="true"></span>CampusCaption</span>
       <h1>Lecturer console</h1>
     </div>
-    <div class="projector" role="group" aria-label="Caption screen for the projector">
-      <a id="overlay-link" class="button" href="/overlay" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#screen"/></svg> Open caption screen</a>
+    <div class="caption-actions" role="group" aria-label="Display and share captions">
       <!-- Native transparent desktop bar (tkinter, app/desktop_overlay.py); shown when the server can open it -->
       <button id="desktop-overlay" type="button" aria-pressed="false" hidden>Desktop overlay</button>
-      <button id="copy-link" type="button">Copy link</button>
       <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
       <button id="share-students" type="button" class="students" aria-haspopup="dialog">Share with students</button>
     </div>

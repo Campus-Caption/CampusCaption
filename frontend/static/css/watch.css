@@ -44,17 +44,21 @@ body[data-theme="contrast"] :focus-visible { outline-color: #ffffff; }
   padding: 8px 16px; padding-top: max(8px, env(safe-area-inset-top));
   border-bottom: 1px solid var(--rule); background: var(--bg);
 }
-.brand { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-weight: 800; font-size: 17px; min-width: 0; }
-.mark { display: grid; gap: 3px; width: 22px; flex: none; }
-.mark i { display: block; height: 5px; border-radius: 1px; background: var(--fg); }
-.mark i:last-child { width: 62%; background: var(--tha-pink); }
-@media (max-width: 420px) { .brand-name { display: none; } }
+.brand { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-right: auto; font-weight: 800; font-size: 17px; }
+.brand-logo { flex: none; }
+body[data-theme="light"] .brand-logo g { fill: var(--tha-pink-ink); }
+body[data-theme="contrast"] .brand-logo g { fill: currentColor; }
+@media (max-width: 520px) { .brand-name { display: none; } }
 
 .badge {
   display: inline-flex; align-items: center; gap: 7px; margin: 0; min-height: 32px; padding: 0 12px;
-  border: 1px solid var(--rule); border-radius: 999px; font-size: 14px; font-weight: 700; white-space: nowrap;
+  border: 1px solid var(--rule); border-radius: 999px; font-size: 14px; font-weight: 700;
 }
 .lamp { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+@media (max-width: 360px) {
+  .bar { padding-inline: 8px; gap: 6px; }
+  .badge { padding-inline: 8px; }
+}
 .badge[data-state="live"] .lamp { background: var(--lamp-live); }
 .badge[data-state="loading"] .lamp { background: #d99a00; }
 .badge[data-state="error"] .lamp, .badge[data-state="offline"] .lamp { background: transparent; border: 2px solid var(--muted); }
@@ -86,12 +90,12 @@ body[data-theme="contrast"] :focus-visible { outline-color: #ffffff; }
 .feed {
   flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
   padding: 16px 16px max(72px, env(safe-area-inset-bottom)); font-size: var(--fs); font-weight: 500;
-  /* the projector hides the scrollbar; a reader on a phone needs it, and jumps must not animate (see watch.js) */
+  /* Show the scrollbar on phones and keep jumps instant (see watch.js). */
   scroll-behavior: auto; scrollbar-width: thin; overscroll-behavior: contain;
 }
 .feed::-webkit-scrollbar { display: block; width: 6px; }
 .feed::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 3px; }
-.feed > :first-child { margin-top: auto; } /* short text sits at the bottom, like on the projector */
+.feed > :first-child { margin-top: auto; } /* Keep short text at the bottom. */
 .feed .cap-line { line-height: 1.45; margin: 0 0 .55em; max-width: 40em; }
 .feed .cap-line.live .tentative { opacity: .65; }
 .feed:focus-visible { outline-offset: -3px; }

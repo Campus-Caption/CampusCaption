@@ -1,4 +1,4 @@
-// Shared caption renderer + listen-feed client used by the console preview, the overlay and the phone view.
+// Shared caption renderer and feed client for the console preview and phone view.
 // Layout rule that fixes the prototype's "text jumps over 3 lines": text is LEFT-aligned and anchored to the
 // bottom; finished sentences stay where they are, only the live sentence grows, and old lines scroll away.
 const CaptionFeed = (() => {

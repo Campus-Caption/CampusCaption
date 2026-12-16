@@ -66,7 +66,6 @@ def _page(name: str):
 
 for path, template in {
     "/": "index.html",
-    "/overlay": "overlay.html",
     "/watch": "watch.html",
 }.items():
     app.add_api_route(path, _page(template), methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
