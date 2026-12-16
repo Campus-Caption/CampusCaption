@@ -372,7 +372,7 @@ class DesktopOverlayApp:
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
         self.win_w = min(max(int(sw * 0.72), 640), 1280)
-        self.win_h = 175
+        self.win_h = self._desired_height()  # from the real font, so 3 lines fit at any display scaling
         pos_x = max(0, (sw - self.win_w) // 2)
         pos_y = max(0, sh - self.win_h - 68)
         self.root.geometry(f"{self.win_w}x{self.win_h}+{pos_x}+{pos_y}")
@@ -496,9 +496,19 @@ class DesktopOverlayApp:
         self._apply_theme()
         self._render()
 
+    def _font(self) -> Any:
+        family = "Segoe UI" if sys.platform == "win32" else "Helvetica"
+        return self.tkfont.Font(family=family, size=self.font_size, weight="bold")
+
+    def _line_height(self, font: Any = None) -> int:
+        return int((font or self._font()).metrics("linespace") * 1.18)
+
+    def _desired_height(self) -> int:
+        # caption lines, bottom padding (18) and room above for the hover toolbar
+        return max(110, self._line_height() * self.max_lines + 52)
+
     def _fit_height(self) -> None:
-        line_h = int(self.font_size * 1.48)
-        desired = max(110, line_h * self.max_lines + 52)
+        desired = self._desired_height()
         if desired != self.win_h:
             old_bottom = self.root.winfo_y() + self.win_h
             self.win_h = desired
@@ -612,8 +622,8 @@ class DesktopOverlayApp:
         usable_w = max(200, self.win_w - pad_x * 2)
 
         family = "Segoe UI" if sys.platform == "win32" else "Helvetica"
-        font = self.tkfont.Font(family=family, size=self.font_size, weight="bold")
-        line_h = int(font.metrics("linespace") * 1.18)
+        font = self._font()
+        line_h = self._line_height(font)
 
         items = self.state.visible_items()
         transparent_mode = self.theme == "transparent" and self._supports_chroma_transparency()
@@ -636,7 +646,9 @@ class DesktopOverlayApp:
             full = f"{item['prefix']}{item['text']}"
             for ln in self._wrap_text(font, full, usable_w):
                 rendered.append((ln, bool(item["live"])))
-        rendered = rendered[-self.max_lines :]
+        # never draw a line cut off at the top edge, e.g. after the window was resized smaller
+        fits = max(1, (self.win_h - pad_bottom) // line_h)
+        rendered = rendered[-min(self.max_lines, fits) :]
 
         if self.theme == "light":
             fg_final, fg_live = "#111111", "#444444"
