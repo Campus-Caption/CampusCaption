@@ -59,7 +59,7 @@ def secret_ok(given: str | None) -> bool:
 
 
 def require_lecturer(request: Request) -> None:
-    """Guards every control endpoint. Viewers (overlay, live feed, public status) never need the secret."""
+    """Guards control endpoints. The live feed and public status never need the secret."""
     if not secret_ok(request.headers.get(SECRET_HEADER)):
         raise HTTPException(status_code=401, detail={"code": "unauthorized", "message": "Lecturer password required."},
                             headers={"WWW-Authenticate": "LecturerSecret"})
@@ -141,7 +141,7 @@ def join(code: str, manager: SessionManager = Depends(get_manager)):
 
 @router.get("/session/{session_id}")
 def session_info(session_id: str, manager: SessionManager = Depends(get_manager)):
-    """Public (the overlay needs it): current status and the last few sentences."""
+    """Public session status and recent sentences for clients that poll the feed."""
     s = manager.get(session_id)
     if s is None:
         raise _http(404, "no_session", "Session not found.")
@@ -150,7 +150,7 @@ def session_info(session_id: str, manager: SessionManager = Depends(get_manager)
 
 @router.get("/session/{session_id}/qr.svg")
 def join_qr(session_id: str, request: Request, manager: SessionManager = Depends(get_manager)):
-    """Public (the projector shows it): QR code of the students' join link."""
+    """Public QR code of the students' join link."""
     s = manager.get(session_id)
     if s is None:
         raise _http(404, "no_session", "Session not found.")
@@ -301,7 +301,7 @@ async def ws_ingest(ws: WebSocket, session_id: str, mic: int = 1):
 
 @router.websocket("/ws/listen/{session_id}")
 async def ws_listen(ws: WebSocket, session_id: str, words: int = 0):
-    """Public caption feed for the overlay, the lecturer's console and students' phones.
+    """Public caption feed for the lecturer's console and students' phones.
 
     `?words=100` (the phone view): the first snapshot holds the last sentences totalling at least that many words
     instead of the last 20, so a student who joins late has some context. Clearing the screen or ending the

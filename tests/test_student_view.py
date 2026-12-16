@@ -35,7 +35,7 @@ def test_session_gets_a_readable_room_code(client):
     data = new_session(client)
     assert CODE_RE.match(data["code"]), data["code"]
     assert data["join_url"].endswith("/j/" + data["code"].replace("-", ""))
-    # the public snapshot (overlay) carries it too, so the projector can show it
+    # The public snapshot includes the unformatted room code.
     assert client.get(f"/api/captions/session/{data['session_id']}").json()["code"] == data["code"].replace("-", "")
 
 
@@ -99,7 +99,7 @@ def test_join_link_uses_public_url(client, monkeypatch):
 
 
 # ------------------------------------------------------------------ scrollback
-def test_phones_get_about_100_words_projector_gets_the_last_20(client):
+def test_phones_request_words_and_default_feed_gets_last_20_sentences(client):
     sid = new_session(client)["session_id"]
     say(session_obj(sid), 25)  # "Sentence 7." is 2 words
     with client.websocket_connect(f"/api/captions/ws/listen/{sid}?words=10") as ws:

@@ -46,7 +46,7 @@ def desktop_overlay_available() -> bool:
 
 # --------------------------------------------------------------------------- caption state (pure Python, testable)
 class CaptionOverlayState:
-    """Mirrors CaptionFeed.Renderer so the desktop bar shows the same sentences as the web overlay."""
+    """Mirrors CaptionFeed.Renderer so the desktop bar matches the console preview."""
 
     def __init__(self, max_history: int = 30) -> None:
         self.max_history = max_history
@@ -496,7 +496,7 @@ class DesktopOverlayApp:
             self.theme = cfg["theme"]
         if "size" in cfg:
             try:
-                # Web overlay uses CSS px (default 40px); scale sensibly to desktop pt
+                # Scale the requested pixel size to desktop points.
                 px = int(cfg["size"])
                 self.font_size = max(16, min(64, int(px * 0.68)))
             except (TypeError, ValueError):

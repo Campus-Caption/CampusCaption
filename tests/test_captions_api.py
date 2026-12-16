@@ -30,9 +30,22 @@ def test_no_auth_routes_remain(client):
 
 
 def test_pages_load(client):
-    assert client.get("/").status_code == 200
-    assert client.get("/overlay").status_code == 200
+    for path in ("/", "/watch"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert page.headers["x-frame-options"] == "DENY"
     assert client.get("/api/health").json()["status"] == "ok"
+
+
+def test_projector_screen_removed_but_desktop_and_student_controls_remain(client):
+    console = client.get("/").text
+    assert "Open caption screen" not in console
+    assert 'id="overlay-link"' not in console
+    assert 'id="copy-link"' not in console
+    for control in ("desktop-overlay", "share-students", "share-copy"):
+        assert f'id="{control}"' in console
+    for path in ("/overlay", "/static/js/overlay.js", "/static/css/overlay.css"):
+        assert client.get(path).status_code == 404
 
 
 def test_session_settings_switch_and_validation(client):
@@ -131,13 +144,8 @@ def test_clear_removes_history_and_in_progress_sentence(client):
 
 
 def test_obs_features_are_gone(client):
-    """No OBS link, green screen or plain-text polling endpoint. The overlay cannot be framed."""
+    """No OBS link or plain-text polling endpoint."""
     sid = new_session(client)
     assert client.get(f"/api/captions/session/{sid}/latest").status_code in (404, 405)
     console = client.get("/").text
     assert "copy-obs" not in console and "OBS" not in console
-    overlay = client.get("/overlay")
-    assert overlay.headers["x-frame-options"] == "DENY"
-    js = client.get("/static/js/overlay.js").text
-    assert '"green"' not in js
-    assert '["transparent", "Transparent"]' in js

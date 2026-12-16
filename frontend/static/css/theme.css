@@ -24,7 +24,7 @@ body { margin: 0; background: var(--page); color: var(--text); line-height: 1.45
   background: var(--accent);
   mask: url("/static/img/campuscaption-logo.png") center / contain no-repeat;
 }
-button, .button {
+button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -42,10 +42,10 @@ button, .button {
   text-decoration: none;
   cursor: pointer;
 }
-button:hover, .button:hover { border-color: var(--secondary); }
+button:hover { border-color: var(--secondary); }
 button:disabled, input:disabled { cursor: default; }
-.primary, #b-full { background: var(--primary); color: var(--on-primary); }
-.primary:hover, #b-full:hover { border-color: var(--text); }
+.primary { background: var(--primary); color: var(--on-primary); }
+.primary:hover { border-color: var(--text); }
 .quiet { background: transparent; color: var(--secondary); }
 .icon, button svg, .empty-icon {
   width: 1.2rem;
