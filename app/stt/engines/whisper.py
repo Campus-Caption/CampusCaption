@@ -95,9 +95,8 @@ class WhisperEngine:
         )
 
     def _probe(self, timeout: float = GPU_PROBE_TIMEOUT_S) -> None:
-        """One tiny GPU inference. A half-working CUDA install (e.g. mismatched cuDNN) can hang here forever
-        instead of raising, which left the model stuck in "loading" - so the probe runs in a daemon thread
-        and counts as failed if it does not answer in time."""
+        """One tiny GPU inference. A half-working CUDA install (e.g. mismatched cuDNN) can hang instead of
+        raising, so the probe runs in a daemon thread and counts as failed if it does not answer in time."""
         model, result = self._model, {}
 
         def run() -> None:

@@ -3,8 +3,8 @@
 const $ = (id) => document.getElementById(id);
 
 // Shared caption renderer and feed client for the console preview and phone view.
-// Layout rule that fixes the prototype's "text jumps over 3 lines": text is LEFT-aligned and anchored to the
-// bottom; finished sentences stay where they are, only the live sentence grows, and old lines scroll away.
+// Text is left-aligned and anchored to the bottom: finished sentences stay where they are, only the live
+// sentence grows, and older lines scroll away.
 const CaptionFeed = (() => {
   // `query`: extra query string for the WebSocket only, e.g. "words=100" (phones get the last ~100 words once;
   // the polling fallback keeps the small 20-sentence snapshot, which Renderer's keepOlder merges in).
