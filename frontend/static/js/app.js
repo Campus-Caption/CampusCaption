@@ -287,20 +287,14 @@ function consolePage() {
     }
   }
 
-  async function downloadDesktopOverlay() {
-    const btn = $("desktop-overlay");
-    btn.disabled = true;
-    try {
-      if (!(await ensureSession())) return;
-      const res = await api(`/api/captions/session/${S.sessionId}/desktop-overlay.pyw`);
-      if (!res.ok) { notice(await errorMessage(res), "error"); return; }
-      saveBlob(await res.blob(), "CampusCaption-overlay.pyw");
-      notice("Open CampusCaption-overlay.pyw from your downloads (needs Python on this computer). It shows this "
-        + "session's captions on top of your other windows: drag it to move, hover for size and colour, ✕ to close. "
-        + "Keep this console open. After ending the session, download it again for the next one.", "info");
-    } finally {
-      btn.disabled = false;
-    }
+  // The server can't open a window on this computer (it runs on another machine): show the one command that runs
+  // the caption bar here straight from the server. Nothing is downloaded or saved.
+  function showRemoteOverlayCommand() {
+    const cmd = `python -c "import urllib.request as u; exec(u.urlopen('${location.origin}/api/captions/overlay.py').read())"`;
+    copy(cmd, $("desktop-overlay"));
+    notice("Command copied. Paste it into a terminal on this computer (needs Python) to show the caption bar on top "
+      + "of your other windows. It follows whichever session is running, so you only start it once: drag to move, "
+      + "hover for size and colour, ✕ to close.", "info");
   }
 
   // Starting captions, opening the desktop overlay and sharing all use the same session.
@@ -630,7 +624,7 @@ function consolePage() {
     $("desktop-overlay").hidden = false;
     if (!S.info.desktop_overlay?.available) {
       // the server can't open a window here (e.g. it runs on another machine): run the bar on this computer instead
-      $("desktop-overlay").onclick = downloadDesktopOverlay;
+      $("desktop-overlay").onclick = showRemoteOverlayCommand;
     } else {
       setDesktopButton(S.info.desktop_overlay.open);
       $("desktop-overlay").onclick = toggleDesktopOverlay;

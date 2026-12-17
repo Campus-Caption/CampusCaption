@@ -140,7 +140,12 @@ CC_BENCH_WAV=lecture.wav CC_BENCH_TEXT="what is said in the recording" CC_BENCH_
 - **Wrong words for technical terms.** Speak a little slower at the start of a term, and choose the right language
   instead of *Detect automatically*.
 - **The server runs on another machine** (e.g. a GPU server reached through SSH). The *Desktop overlay* button then
-  downloads a small script that shows the caption bar on your own laptop.
+  copies one command. Paste it into a terminal on your laptop (needs Python): it runs the caption bar straight from
+  the server, without saving a file, and follows whichever session is running:
+
+  ```
+  python -c "import urllib.request as u; exec(u.urlopen('http://localhost:8080/api/captions/overlay.py').read())"
+  ```
 
 ## Privacy
 

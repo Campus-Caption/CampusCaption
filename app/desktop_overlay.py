@@ -4,9 +4,10 @@ No extra desktop app or pip packages required. Two ways to run it:
 
 * Server on the lecturer's computer: the FastAPI server spawns this module as a subprocess
   (`python -m app.desktop_overlay`) and streams caption events over stdin as newline-delimited JSON.
-* Server elsewhere (e.g. a GPU machine reached through an SSH tunnel): the console downloads this file as
-  CampusCaption-overlay.pyw with REMOTE_URL / REMOTE_SESSION filled in. Run on the lecturer's laptop, it polls
-  the session over HTTP. This file therefore imports only the standard library at module level.
+* Server elsewhere (e.g. a GPU machine reached through an SSH tunnel): the lecturer's laptop runs this file
+  straight from the server without saving it (see /api/captions/overlay.py), with REMOTE_URL filled in. It polls
+  whichever session is running over HTTP and moves on to the next session by itself. This file therefore imports
+  only the standard library at module level.
 """
 from __future__ import annotations
 
@@ -36,10 +37,12 @@ WINDOWS = sys.platform == "win32"  # only Windows can make one colour fully tran
 FONT_FAMILY = "Segoe UI" if WINDOWS else "Helvetica"
 CHROMA_KEY = "#010203"  # near-black key color rendered 100% transparent on Windows
 
-# Filled in by the server when the console downloads this file as a launcher (see the module docstring).
+# Filled in by the server when it hands this file to a laptop (see the module docstring).
 REMOTE_URL = ""
 REMOTE_SESSION = ""
 POLL_INTERVAL_S = 0.4
+SESSION_CHECK_S = 2.0  # how often the remote bar asks which session is running
+WAITING_HINT = "Waiting for a caption session…  (start captions in the console)"
 
 
 def desktop_overlay_available() -> bool:
@@ -682,21 +685,69 @@ def poll_session(base_url: str, session_id: str, out: queue.Queue, *, interval: 
         time.sleep(interval)
 
 
+def follow_current(base_url: str, out: queue.Queue, *, interval: float = POLL_INTERVAL_S,
+                   check_every: float = SESSION_CHECK_S, stop: threading.Event | None = None,
+                   opener: Any = urllib.request.urlopen) -> None:
+    """Remote mode without a session id: show whichever session is running now, and switch to the next one when
+    the lecturer ends it and starts another. Runs until the bar is closed."""
+    base = base_url.rstrip("/")
+    current: str | None = None
+    last = None
+    next_check = 0.0
+    failures = 0
+    out.put({"type": "status", "state": "loading", "message": WAITING_HINT})
+    while not (stop and stop.is_set()):
+        try:
+            if current is None or time.monotonic() >= next_check:
+                with opener(f"{base}/api/captions/current", timeout=5) as resp:
+                    sid = json.loads(resp.read().decode("utf-8")).get("session_id")
+                next_check = time.monotonic() + check_every
+                if sid != current:
+                    current, last = sid, None
+                    if sid is None:
+                        out.put({"type": "clear"})
+                    # a new session's snapshot replaces the old captions; until it has some, say so
+                    out.put({"type": "status", "state": "loading",
+                             "message": WAITING_HINT if sid is None else CaptionOverlayState().hint})
+            if current is not None:
+                url = f"{base}/api/captions/session/{urllib.parse.quote(current, safe='')}"
+                with opener(url, timeout=5) as resp:
+                    ev = json.loads(resp.read().decode("utf-8"))
+                key = json.dumps(ev, sort_keys=True)
+                if key != last:
+                    last = key
+                    out.put(ev)
+            failures = 0
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and current is not None:  # the session ended: wait for the next one
+                current, last = None, None
+                out.put({"type": "clear"})
+                out.put({"type": "status", "state": "loading", "message": WAITING_HINT})
+        except (urllib.error.URLError, OSError, ValueError, AttributeError):
+            failures += 1
+            if failures == 3:
+                out.put({"type": "status", "state": "loading",
+                         "message": "Can't reach CampusCaption. Is the SSH tunnel still open?"})
+        time.sleep(interval)
+
+
 def run_overlay() -> None:
     _enable_windows_dpi_awareness()
     DesktopOverlayApp().run()
 
 
-def run_remote(base_url: str, session_id: str) -> None:
+def run_remote(base_url: str, session_id: str | None = None) -> None:
     _enable_windows_dpi_awareness()
-    DesktopOverlayApp().run(lambda q: poll_session(base_url, session_id, q))
+    if session_id:
+        DesktopOverlayApp().run(lambda q: poll_session(base_url, session_id, q))
+    else:
+        DesktopOverlayApp().run(lambda q: follow_current(base_url, q))
 
 
-def launcher_source(base_url: str, session_id: str) -> str:
-    """This file with the server address and session filled in, for the console's download."""
+def launcher_source(base_url: str) -> str:
+    """This file with the server address filled in, for a laptop to run straight from the server."""
     src = Path(__file__).read_text(encoding="utf-8")
-    src = src.replace('REMOTE_URL = ""', f"REMOTE_URL = {json.dumps(base_url.rstrip('/'))}", 1)
-    return src.replace('REMOTE_SESSION = ""', f"REMOTE_SESSION = {json.dumps(session_id)}", 1)
+    return src.replace('REMOTE_URL = ""', f"REMOTE_URL = {json.dumps(base_url.rstrip('/'))}", 1)
 
 
 if __name__ == "__main__":
@@ -704,9 +755,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="CampusCaption desktop caption bar")
     parser.add_argument("--url", default=REMOTE_URL, help="CampusCaption address, e.g. http://localhost:8080")
-    parser.add_argument("--session", default=REMOTE_SESSION, help="session id to show")
+    parser.add_argument("--session", default=REMOTE_SESSION, help="session id to show (default: the running one)")
     args = parser.parse_args()
-    if args.url and args.session:
-        run_remote(args.url, args.session)
+    if args.url:
+        run_remote(args.url, args.session or None)
     else:
         run_overlay()

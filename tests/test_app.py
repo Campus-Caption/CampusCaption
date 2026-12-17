@@ -307,15 +307,52 @@ def test_desktop_overlay_state_and_remote_launcher(client):
                                                                      ("[Student] ", "Any questions")]
     assert st.apply({"type": "clear"}) and st.visible_items() == []
 
-    # server on another machine: the console downloads a standalone script with the session filled in
-    sid = new_session(client)["session_id"]
-    tree = ast.parse(client.get(f"/api/captions/session/{sid}/desktop-overlay.pyw").text)
+    # server on another machine: the laptop runs the script straight from the server, with the address filled in
+    res = client.get("/api/captions/overlay.py")
+    assert "attachment" not in res.headers.get("content-disposition", "")  # shown, never a file download
+    tree = ast.parse(res.text)
     values = {n.targets[0].id: n.value.value for n in tree.body
               if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Constant)}
-    assert values["REMOTE_URL"] == "http://testserver" and values["REMOTE_SESSION"] == sid
+    assert values["REMOTE_URL"] == "http://testserver" and values["REMOTE_SESSION"] == ""
     imported = {a.name.split(".")[0] for n in tree.body if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module.split(".")[0] for n in tree.body if isinstance(n, ast.ImportFrom) and n.module}
     assert "app" not in imported  # runs on a laptop without this project
+
+    # the bar asks which session is running: the newest one
+    assert client.get("/api/captions/current").json() == {"session_id": None}
+    sid = new_session(client)["session_id"]
+    assert client.get("/api/captions/current").json() == {"session_id": sid}
+
+
+def test_remote_overlay_follows_the_running_session():
+    import queue
+    import urllib.error
+
+    snap = {"type": "snapshot", "history": [{"utterance": 1, "text": "Hallo.", "speaker": 1}], "live": []}
+    replies = {"current": [{"session_id": None}, {"session_id": "a"}, {"session_id": "a"}, {"session_id": "b"}],
+               "a": [snap, 404], "b": [snap]}
+    stop = desktop_overlay.threading.Event()
+
+    def opener(url, timeout):
+        key = "current" if url.endswith("/current") else url.rsplit("/", 1)[1]
+        reply = replies[key].pop(0)
+        if not replies["b"]:
+            stop.set()
+        if reply == 404:
+            raise urllib.error.HTTPError(url, 404, "gone", {}, None)
+        return io.BytesIO(json.dumps(reply).encode())
+
+    q: queue.Queue = queue.Queue()
+    desktop_overlay.follow_current("http://localhost:8080", q, interval=0, check_every=0, stop=stop, opener=opener)
+    st = desktop_overlay.CaptionOverlayState()
+    kinds = []
+    while not q.empty():
+        ev = q.get_nowait()
+        kinds.append(ev["type"])
+        st.apply(ev)
+    # waits, shows session a, clears when it ends, then shows session b by itself
+    assert kinds == ["status", "status", "snapshot", "clear", "status", "status", "snapshot"]
+    assert [i["text"] for i in st.visible_items()] == ["Hallo."]
 
 
 def test_remote_overlay_polls_until_the_session_ends():

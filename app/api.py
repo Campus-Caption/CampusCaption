@@ -213,13 +213,22 @@ async def close_desktop_overlay(desktop: DesktopOverlayManager = Depends(get_des
     return await desktop.close()
 
 
-@router.get("/captions/session/{session_id}/desktop-overlay.pyw")
-def desktop_overlay_launcher(request: Request, s: CaptionSession = Depends(owned_session)):
-    """The caption bar as a script for the lecturer's own computer, for when this server cannot open a window
-    itself (e.g. a GPU machine behind an SSH tunnel). It polls the address the console is using."""
-    return Response(launcher_source(str(request.base_url), s.id), media_type="text/x-python; charset=utf-8",
-                    headers={"Content-Disposition": 'attachment; filename="CampusCaption-overlay.pyw"',
-                             "Cache-Control": "no-store"})
+@router.get("/captions/current", dependencies=[Depends(require_local_client)])
+def current_session(manager: SessionManager = Depends(get_manager)):
+    """The session the remote caption bar should show: the newest one with a microphone on, else the newest."""
+    sessions = list(manager.sessions.values())
+    s = next((s for s in reversed(sessions) if s.ingest_active), sessions[-1] if sessions else None)
+    return {"session_id": s.id if s else None}
+
+
+@router.get("/captions/overlay.py", dependencies=[Depends(require_local_client)])
+def desktop_overlay_script(request: Request):
+    """The caption bar for the lecturer's own computer, for when this server cannot open a window itself (e.g. a
+    GPU machine behind an SSH tunnel). The laptop runs it straight from here, nothing is saved:
+    python -c "import urllib.request as u; exec(u.urlopen('http://localhost:8080/api/captions/overlay.py').read())"
+    Only through the tunnel (local clients), like the other overlay endpoints."""
+    return PlainTextResponse(launcher_source(str(request.base_url)), media_type="text/plain; charset=utf-8",
+                             headers={"Cache-Control": "no-store"})
 
 
 # --------------------------------------------------------------------------- websockets
