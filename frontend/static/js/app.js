@@ -287,14 +287,15 @@ function consolePage() {
     }
   }
 
-  // The server can't open a window on this computer (it runs on another machine): show the one command that runs
-  // the caption bar here straight from the server. Nothing is downloaded or saved.
-  function showRemoteOverlayCommand() {
-    const cmd = `python -c "import urllib.request as u; exec(u.urlopen('${location.origin}/api/captions/overlay.py').read())"`;
-    copy(cmd, $("desktop-overlay"));
-    notice("Command copied. Paste it into a terminal on this computer (needs Python) to show the caption bar on top "
-      + "of your other windows. It follows whichever session is running, so you only start it once: drag to move, "
-      + "hover for size and colour, ✕ to close.", "info");
+  // The server can't open a window on this computer (it runs on another machine). The campuscaption:// link, set up
+  // once with setup-overlay-link.ps1, starts this computer's Python, which runs the caption bar straight from the
+  // server. Nothing is downloaded or saved; the bar follows whichever session is running.
+  async function openRemoteOverlay() {
+    await ensureSession();
+    location.href = "campuscaption://open";
+    notice("Opening the caption bar… Nothing appears? Run setup-overlay-link.ps1 on this computer once (see README).",
+      "info");
+    setTimeout(() => notice(""), 8000);
   }
 
   // Starting captions, opening the desktop overlay and sharing all use the same session.
@@ -624,7 +625,7 @@ function consolePage() {
     $("desktop-overlay").hidden = false;
     if (!S.info.desktop_overlay?.available) {
       // the server can't open a window here (e.g. it runs on another machine): run the bar on this computer instead
-      $("desktop-overlay").onclick = showRemoteOverlayCommand;
+      $("desktop-overlay").onclick = openRemoteOverlay;
     } else {
       setDesktopButton(S.info.desktop_overlay.open);
       $("desktop-overlay").onclick = toggleDesktopOverlay;

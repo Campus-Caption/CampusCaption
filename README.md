@@ -139,13 +139,17 @@ CC_BENCH_WAV=lecture.wav CC_BENCH_TEXT="what is said in the recording" CC_BENCH_
   switch to Parakeet or Nemotron, or use a computer with an NVIDIA GPU.
 - **Wrong words for technical terms.** Speak a little slower at the start of a term, and choose the right language
   instead of *Detect automatically*.
-- **The server runs on another machine** (e.g. a GPU server reached through SSH). The *Desktop overlay* button then
-  copies one command. Paste it into a terminal on your laptop (needs Python): it runs the caption bar straight from
-  the server, without saving a file, and follows whichever session is running:
+- **The server runs on another machine** (e.g. a GPU server reached through SSH). Set up your laptop once (needs
+  Python), then the *Desktop overlay* button opens the caption bar as usual:
 
   ```
-  python -c "import urllib.request as u; exec(u.urlopen('http://localhost:8080/api/captions/overlay.py').read())"
+  powershell -ExecutionPolicy Bypass -File setup-overlay-link.ps1
   ```
+
+  The bar runs straight from the server through the SSH tunnel, without saving a file, and follows whichever session
+  is running. The first time, the browser asks whether it may open Python: tick *Always allow*. Without the setup,
+  this command does the same:
+  `python -c "import urllib.request as u; exec(u.urlopen('http://localhost:8080/api/captions/overlay.py').read())"`
 
 ## Privacy
 
