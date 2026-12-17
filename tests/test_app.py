@@ -371,3 +371,52 @@ def test_remote_overlay_polls_until_the_session_ends():
     q: queue.Queue = queue.Queue()
     desktop_overlay.poll_session("http://localhost:8080", "s", q, interval=0, opener=opener)
     assert [q.get_nowait()["type"] for _ in range(q.qsize())] == ["snapshot", "ended"]  # repeat skipped
+
+
+def test_remote_overlay_reuses_one_connection():
+    """Through an SSH tunnel every new connection is a new SSH channel; polling ~3x a second with a fresh connection
+    each time ran the tunnel out of open files. The bar must keep one connection open, and reconnect if it drops."""
+    import http.server
+    import threading
+    import urllib.error
+
+    clients: list = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # keep-alive
+
+        def setup(self):
+            super().setup()
+            clients.append(self.client_address)
+
+        def do_GET(self):
+            body = b'{"session_id": null}' if self.path.endswith("/current") else b"{}"
+            self.send_response(404 if self.path.endswith("/gone") else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    opener = desktop_overlay.KeepAliveOpener()
+    try:
+        for _ in range(20):
+            with opener(f"{base}/api/captions/current", timeout=5) as resp:
+                assert json.loads(resp.read()) == {"session_id": None}
+        assert len(clients) == 1  # twenty requests, one connection
+
+        with pytest.raises(urllib.error.HTTPError) as err:
+            opener(f"{base}/api/captions/session/gone", timeout=5)
+        assert err.value.code == 404  # the pollers treat 404 as "session ended"
+
+        opener._conn.sock.close()  # the tunnel or server dropped the connection: the next request reconnects
+        with opener(f"{base}/api/captions/current", timeout=5) as resp:
+            assert json.loads(resp.read()) == {"session_id": None}
+        assert len(clients) == 2
+    finally:
+        opener.close()
+        server.shutdown()

@@ -12,7 +12,9 @@ No extra desktop app or pip packages required. Two ways to run it:
 from __future__ import annotations
 
 import asyncio
+import http.client
 import importlib.util
+import io
 import json
 import logging
 import os
@@ -657,10 +659,58 @@ class DesktopOverlayApp:
         self.root.mainloop()
 
 
+class KeepAliveOpener:
+    """Fetches URLs over one reused HTTP connection (keep-alive) instead of a new one per request.
+
+    The remote bar polls about three times a second. Through an SSH tunnel every new TCP connection is a new SSH
+    channel, and a lecture's worth of them ran the tunnel out of open files ("channel 1014: open failed: Too many
+    open files"). One kept-alive connection is one channel for the whole lecture. Same call shape as urlopen:
+    `opener(url, timeout)` returns a readable context manager and raises HTTPError for error statuses."""
+
+    def __init__(self) -> None:
+        self._conn: http.client.HTTPConnection | None = None
+        self._key: tuple[str, str, int | None] | None = None
+
+    def _connection(self, parts: urllib.parse.SplitResult, timeout: float) -> http.client.HTTPConnection:
+        key = (parts.scheme, parts.hostname or "", parts.port)
+        if self._conn is None or key != self._key:
+            self.close()
+            cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+            self._conn, self._key = cls(parts.hostname or "", parts.port, timeout=timeout), key
+        return self._conn
+
+    def __call__(self, url: str, timeout: float = 5) -> io.BytesIO:
+        parts = urllib.parse.urlsplit(url)
+        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        for attempt in (1, 2):  # the server may have dropped an idle connection: reconnect once
+            conn = self._connection(parts, timeout)
+            try:
+                conn.request("GET", path, headers={"Connection": "keep-alive"})
+                resp = conn.getresponse()
+                body = resp.read()  # read it all, so the connection can carry the next request
+            except (http.client.HTTPException, OSError):
+                self.close()
+                if attempt == 2:
+                    raise
+                continue
+            if resp.will_close:
+                self.close()
+            if resp.status >= 400:
+                raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, io.BytesIO(body))
+            return io.BytesIO(body)
+        raise OSError("unreachable")  # pragma: no cover
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+        self._conn = self._key = None
+
+
 def poll_session(base_url: str, session_id: str, out: queue.Queue, *, interval: float = POLL_INTERVAL_S,
-                 stop: threading.Event | None = None, opener: Any = urllib.request.urlopen) -> None:
+                 stop: threading.Event | None = None, opener: Any = None) -> None:
     """Remote mode: fetch the session snapshot over HTTP and queue it whenever it changed. Stops after the
     session is gone (404), leaving the last captions on screen."""
+    opener = opener or KeepAliveOpener()
     url = f"{base_url.rstrip('/')}/api/captions/session/{urllib.parse.quote(session_id, safe='')}"
     last = None
     failures = 0
@@ -687,9 +737,10 @@ def poll_session(base_url: str, session_id: str, out: queue.Queue, *, interval: 
 
 def follow_current(base_url: str, out: queue.Queue, *, interval: float = POLL_INTERVAL_S,
                    check_every: float = SESSION_CHECK_S, stop: threading.Event | None = None,
-                   opener: Any = urllib.request.urlopen) -> None:
+                   opener: Any = None) -> None:
     """Remote mode without a session id: show whichever session is running now, and switch to the next one when
     the lecturer ends it and starts another. Runs until the bar is closed."""
+    opener = opener or KeepAliveOpener()
     base = base_url.rstrip("/")
     current: str | None = None
     last = None
