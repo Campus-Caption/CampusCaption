@@ -22,7 +22,6 @@ log = logging.getLogger("campuscaption.stt")
 
 MAX_PENDING_SECONDS = 10      # audio buffered while the recognizer is still starting
 MAX_HISTORY = 3000
-MAX_SESSIONS = 4              # caption sessions streaming at the same time
 SESSION_RETENTION_S = 12 * 3600  # an idle session stays readable this long
 MAX_MICS = 2                  # e.g. lecturer lav mic + audience mic
 CROSSTALK_WINDOW_S = 6.0      # a sentence repeated by the other mic within this window is a duplicate
@@ -448,7 +447,7 @@ class SessionManager:
             if not s.ingest_active and not s.subs:
                 self.sessions.pop(sid, None)
         live = [s for s in self.sessions.values() if s.ingest_active]
-        if len(live) >= MAX_SESSIONS:
+        if self.cfg.stt_max_sessions and len(live) >= self.cfg.stt_max_sessions:
             raise TooManySessions()
         s = CaptionSession(self, settings or self.default_settings(), code=self._new_code())
         self.sessions[s.id] = s
