@@ -19,6 +19,7 @@ log = logging.getLogger("campuscaption.stt")
 
 MODEL_NAMES = {"whisper-turbo": "large-v3-turbo", "whisper-small": "small"}
 MIN_SAMPLES = int(0.4 * SAMPLE_RATE)
+GPU_PROBE_TIMEOUT_S = 30.0
 _GPU_BROKEN: str | None = None  # set once the GPU probe failed or hung in this process
 
 
@@ -93,12 +94,10 @@ class WhisperEngine:
             download_root=download_root,
         )
 
-    def _probe(self, timeout: float | None = None) -> None:
+    def _probe(self, timeout: float = GPU_PROBE_TIMEOUT_S) -> None:
         """One tiny GPU inference. A half-working CUDA install (e.g. mismatched cuDNN) can hang here forever
         instead of raising, which left the model stuck in "loading" - so the probe runs in a daemon thread
         and counts as failed if it does not answer in time."""
-        if timeout is None:
-            timeout = float(os.environ.get("STT_GPU_PROBE_TIMEOUT", "30"))
         model, result = self._model, {}
 
         def run() -> None:

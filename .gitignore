@@ -19,6 +19,8 @@ build/
 *.flac
 *.ogg
 *.webm
+# ...except the synthetic test sample (no personal data)
+!tests/data/speech_en.wav
 recordings/
 
 # Downloaded models

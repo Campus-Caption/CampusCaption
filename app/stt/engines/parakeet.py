@@ -81,8 +81,6 @@ def ensure_model(model_dir: Path, progress: Progress | None = None, url: str = A
 
 
 class ParakeetEngine:
-    label = "Parakeet TDT 0.6B v3"
-
     def __init__(self, folder: Path, threads: int) -> None:
         import sherpa_onnx
 

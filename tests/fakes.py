@@ -7,8 +7,6 @@ SENTENCE = "das ist ein kurzer test der live untertitel für die vorlesung".spli
 class FakeEngine:
     """Pretends to recognise speech: reveals ~3 words per second of audio, like a real growing hypothesis."""
 
-    label = "fake"
-
     def __init__(self, delay: float = 0.0):
         self.delay = delay
         self.calls = 0

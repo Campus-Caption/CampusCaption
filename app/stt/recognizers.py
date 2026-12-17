@@ -11,19 +11,17 @@ Events handed to `emit` (plain dicts):
 """
 from __future__ import annotations
 
-import abc
 import asyncio
 import logging
+import re
 import time
 from typing import Awaitable, Callable
 
 import numpy as np
 
-from app.stt.agreement import LocalAgreement
 from app.stt.segmenter import Cut, Dropped, Segmenter, Started
-from app.stt.textfilter import clean
 from app.stt.types import FRAME, SAMPLE_RATE
-from app.stt.vad import make_vad
+from app.stt.vad import SileroVad
 
 log = logging.getLogger("campuscaption.stt")
 
@@ -31,30 +29,51 @@ EmitFn = Callable[[dict], None]
 Transcribe = Callable[[np.ndarray], Awaitable[str]]
 
 
-class Recognizer(abc.ABC):
-    def __init__(self, emit: EmitFn) -> None:
-        self._emit = emit
-        self.samples = 0  # total samples received, doubles as the stream clock
-
-    @property
-    def clock(self) -> float:
-        return self.samples / SAMPLE_RATE
-
-    @abc.abstractmethod
-    async def start(self) -> None: ...
-
-    @abc.abstractmethod
-    async def feed(self, pcm: np.ndarray) -> None: ...
-
-    @abc.abstractmethod
-    async def stop(self, flush: bool = True) -> None: ...
-
-    def stats(self) -> dict:
-        return {}
+# ====================================================================== text clean-up
+# Phrases Whisper-style models invent for silence or music. Dropped only when they ARE the whole utterance.
+_HALLUCINATIONS = {
+    "untertitel der amara.org-community",
+    "untertitel im auftrag des zdf für funk, 2017",
+    "untertitelung des zdf, 2020",
+    "vielen dank fürs zuschauen",
+    "thanks for watching",
+    "thank you for watching",
+    "subtitles by the amara.org community",
+}
+_LOOP = re.compile(r"(\b[\w'’-]+(?:\s+[\w'’-]+){0,5}?)(?:\s+\1\b){3,}", re.IGNORECASE | re.UNICODE)
+_NON_WORD = re.compile(r"[^\w]", re.UNICODE)
 
 
-# ====================================================================== local
-class ChunkedRecognizer(Recognizer):
+def clean(text: str) -> str:
+    """Drop hallucinations on near-silence and collapse repetition loops ("ja ja ja ja ja")."""
+    text = _LOOP.sub(r"\1", " ".join((text or "").split()))
+    return "" if text.lower().strip(" .!") in _HALLUCINATIONS else text
+
+
+class LocalAgreement:
+    """LocalAgreement-2 (Machacek et al., 2023): a word is committed once two consecutive hypotheses agree on it.
+    Re-decoding a growing buffer this way shows stable committed words plus a tentative tail, so live captions
+    never flicker or rewrite what was already shown."""
+
+    def __init__(self) -> None:
+        self.committed: list[str] = []
+        self._prev: list[str] = []
+
+    def update(self, text: str) -> tuple[str, str]:
+        """Feed the newest hypothesis; returns (committed_text, tentative_text)."""
+        norm = lambda w: _NON_WORD.sub("", w.lower())  # noqa: E731
+        cur = text.split()
+        k = 0
+        while k < min(len(cur), len(self._prev)) and norm(cur[k]) == norm(self._prev[k]):
+            k += 1
+        if k > len(self.committed):
+            self.committed = self.committed + cur[len(self.committed):k]
+        self._prev = cur
+        return " ".join(self.committed), " ".join(cur[len(self.committed):])
+
+
+# ====================================================================== recognizer
+class ChunkedRecognizer:
     def __init__(
         self,
         emit: EmitFn,
@@ -65,9 +84,9 @@ class ChunkedRecognizer(Recognizer):
         partial_min_s: float = 0.7,
         max_utterance_s: float = 12.0,
     ) -> None:
-        super().__init__(emit)
+        self._emit = emit
         self._transcribe = transcribe
-        self._vad = vad or make_vad()
+        self._vad = vad or SileroVad()
         self._seg = Segmenter(max_utterance_s=max_utterance_s)
         self._interval, self._partial_min = partial_interval, partial_min_s
         self._tail = np.zeros(0, dtype=np.float32)
@@ -87,7 +106,6 @@ class ChunkedRecognizer(Recognizer):
         self._worker = asyncio.create_task(self._final_loop())
 
     async def feed(self, pcm: np.ndarray) -> None:
-        self.samples += len(pcm)
         buf = np.concatenate([self._tail, pcm]) if self._tail.size else pcm
         n = len(buf) // FRAME * FRAME
         for i in range(0, n, FRAME):

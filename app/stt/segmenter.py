@@ -11,12 +11,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from app.stt.types import FRAME, FRAME_SECONDS, SAMPLE_RATE
+from app.stt.types import FRAME, FRAME_SECONDS
 
 
 @dataclass
 class Started:
-    sample: int  # stream position of the first sample (including pre-roll)
+    """Someone started speaking."""
 
 
 @dataclass
@@ -67,10 +67,6 @@ class Segmenter:
     def duration(self) -> float:
         return len(self._frames) * FRAME_SECONDS
 
-    @property
-    def position(self) -> float:
-        return self._pos / SAMPLE_RATE
-
     def snapshot(self) -> np.ndarray | None:
         """Audio of the utterance so far (copy), or None when nobody is speaking."""
         if not self.in_speech or not self._frames:
@@ -94,7 +90,7 @@ class Segmenter:
                 self._preroll.clear()
                 self._silence_run = 0
                 self._voiced = sum(p >= self.threshold for p in self._probs)
-                events.append(Started(self._utt_start))
+                events.append(Started())
             return events
 
         self._frames.append(frame)
@@ -112,7 +108,7 @@ class Segmenter:
             split = self._best_split()
             cut = self._finish(split, "max_length", keep_going=True)
             events.append(cut)
-            events.append(Started(self._utt_start))
+            events.append(Started())
         return events
 
     def flush(self) -> list[Cut | Dropped]:

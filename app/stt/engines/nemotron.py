@@ -29,8 +29,6 @@ def ensure_model(model_dir: Path, progress: Progress | None = None, url: str = A
 
 
 class NemotronEngine:
-    label = "Nemotron 3.5 ASR Streaming 0.6B"
-
     def __init__(self, folder: Path, threads: int) -> None:
         import sherpa_onnx
 

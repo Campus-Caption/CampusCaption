@@ -17,7 +17,6 @@ class SessionSettings(BaseModel):
 
     local_model: LocalModel = "parakeet"
     language: str = Field("auto", pattern=r"^(auto|[a-z]{2})$")
-    polish: bool = False  # Claude cleans up punctuation on finished sentences
     # Shown next to captions once a second microphone is used: [mic 1 label, mic 2 label]
     speakers: list[str] = Field(default_factory=lambda: ["Lecturer", "Audience"], min_length=2, max_length=2)
 

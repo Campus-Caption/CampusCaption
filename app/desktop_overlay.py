@@ -32,12 +32,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("campuscaption.desktop_overlay")
 
 THEMES = ("transparent", "dark", "light", "contrast")
-THEME_LABELS = {
-    "transparent": "Transparent",
-    "dark": "Dark",
-    "light": "Light",
-    "contrast": "Contrast",
-}
+WINDOWS = sys.platform == "win32"  # only Windows can make one colour fully transparent (chroma key)
+FONT_FAMILY = "Segoe UI" if WINDOWS else "Helvetica"
 CHROMA_KEY = "#010203"  # near-black key color rendered 100% transparent on Windows
 
 # Filled in by the server when the console downloads this file as a launcher (see the module docstring).
@@ -49,8 +45,6 @@ POLL_INTERVAL_S = 0.4
 def desktop_overlay_available() -> bool:
     """True when tkinter is present and a local desktop display is available."""
     if importlib.util.find_spec("tkinter") is None:
-        return False
-    if Path("/.dockerenv").exists():
         return False
     if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return False
@@ -138,12 +132,6 @@ class CaptionOverlayState:
                 self._set_sentence(uid, {"live": False, "text": text, "speaker": int(ev.get("speaker") or 1)})
                 self.hint = ""
             return True
-        if kind == "revise":
-            uid = int(ev["utterance"])
-            if uid in self.sentences and not self.sentences[uid].get("live"):
-                self.sentences[uid]["text"] = ev.get("text") or ""
-                return True
-            return False
         if kind == "clear":
             self.sentences.clear()
             self.hint = ""
@@ -191,9 +179,6 @@ class DesktopOverlayManager:
         self._task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
 
-    def is_available(self) -> bool:
-        return desktop_overlay_available()
-
     def _reap(self) -> None:
         if self._proc is not None and self._proc.poll() is not None:
             self._cleanup_sync()
@@ -225,7 +210,7 @@ class DesktopOverlayManager:
     def status(self) -> dict[str, Any]:
         open_now = self.is_open()
         return {
-            "available": self.is_available(),
+            "available": desktop_overlay_available(),
             "open": open_now,
             "session_id": self._session_id if open_now else None,
         }
@@ -241,15 +226,13 @@ class DesktopOverlayManager:
         except OSError:
             return False
 
-    async def open(self, session: CaptionSession, options: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def open(self, session: CaptionSession) -> dict[str, Any]:
         async with self._lock:
-            if not self.is_available():
+            if not desktop_overlay_available():
                 raise RuntimeError("Desktop overlay is not available on this host.")
 
             self._reap()
             if self._proc is not None and self._session_id == session.id:
-                if options:
-                    self._write_event({"type": "config", **options})
                 return self.status()
 
             await self._close_unlocked()
@@ -268,10 +251,6 @@ class DesktopOverlayManager:
             self._session = session
             self._session_id = session.id
             self._sub = session.subscribe()
-
-            if options:
-                self._write_event({"type": "config", **options})
-
             self._task = asyncio.create_task(self._forward_loop(proc, session, self._sub))
             return self.status()
 
@@ -331,7 +310,7 @@ class DesktopOverlayManager:
 
 # --------------------------------------------------------------------------- tkinter desktop window
 def _enable_windows_dpi_awareness() -> None:
-    if sys.platform != "win32":
+    if not WINDOWS:
         return
     try:
         import ctypes
@@ -398,21 +377,8 @@ class DesktopOverlayApp:
         self.btn_plus = tk.Button(self.toolbar, text="A+", command=lambda: self._step_font(3), **self._btn_style)
         self.btn_lines = tk.Button(self.toolbar, text="3 lines", command=self._cycle_lines, **self._btn_style)
         self.btn_theme = tk.Button(self.toolbar, text="Transparent", command=self._cycle_theme, **self._btn_style)
-        self.btn_close = tk.Button(
-            self.toolbar,
-            text="✕",
-            command=self._close,
-            bg="#141416",
-            fg="#ff5c8a",
-            activebackground="#c8003c",
-            activeforeground="#ffffff",
-            relief="flat",
-            bd=0,
-            padx=8,
-            pady=2,
-            cursor="hand2",
-            font=("Segoe UI", 9, "bold"),
-        )
+        self.btn_close = tk.Button(self.toolbar, text="✕", command=self._close,
+                                   **{**self._btn_style, "fg": "#ff5c8a", "activebackground": "#c8003c", "padx": 8})
         for btn in (self.btn_minus, self.btn_plus, self.btn_lines, self.btn_theme, self.btn_close):
             btn.pack(side="left", padx=1)
 
@@ -453,18 +419,15 @@ class DesktopOverlayApp:
         self._apply_theme()
         self._render()
 
-    def _supports_chroma_transparency(self) -> bool:
-        return sys.platform == "win32"
-
     def _apply_theme(self) -> None:
         t = self.theme
-        if t == "transparent" and self._supports_chroma_transparency():
+        if t == "transparent" and WINDOWS:
             self.root.configure(bg=CHROMA_KEY)
             self.canvas.configure(bg=CHROMA_KEY)
             self.root.attributes("-transparentcolor", CHROMA_KEY)
             self.root.attributes("-alpha", 1.0)
         else:
-            if self._supports_chroma_transparency():
+            if WINDOWS:
                 self.root.attributes("-transparentcolor", "")
             if t == "light":
                 bg, alpha = "#f5f5f5", 0.90
@@ -476,7 +439,7 @@ class DesktopOverlayApp:
             self.canvas.configure(bg=bg)
             self.root.attributes("-alpha", alpha)
 
-        self.btn_theme.configure(text=THEME_LABELS.get(t, "Transparent"))
+        self.btn_theme.configure(text=t.capitalize())
         self.btn_lines.configure(text=f"{self.max_lines} " + ("line" if self.max_lines == 1 else "lines"))
 
     def _step_font(self, delta: int) -> None:
@@ -497,8 +460,7 @@ class DesktopOverlayApp:
         self._render()
 
     def _font(self) -> Any:
-        family = "Segoe UI" if sys.platform == "win32" else "Helvetica"
-        return self.tkfont.Font(family=family, size=self.font_size, weight="bold")
+        return self.tkfont.Font(family=FONT_FAMILY, size=self.font_size, weight="bold")
 
     def _line_height(self, font: Any = None) -> int:
         return int((font or self._font()).metrics("linespace") * 1.18)
@@ -514,25 +476,6 @@ class DesktopOverlayApp:
             self.win_h = desired
             new_y = max(0, old_bottom - self.win_h)
             self.root.geometry(f"{self.win_w}x{self.win_h}+{self.root.winfo_x()}+{new_y}")
-
-    def _apply_config(self, cfg: dict[str, Any]) -> None:
-        if "theme" in cfg and cfg["theme"] in THEMES:
-            self.theme = cfg["theme"]
-        if "size" in cfg:
-            try:
-                # Scale the requested pixel size to desktop points.
-                px = int(cfg["size"])
-                self.font_size = max(16, min(64, int(px * 0.68)))
-            except (TypeError, ValueError):
-                pass
-        if "lines" in cfg:
-            try:
-                self.max_lines = max(1, min(5, int(cfg["lines"])))
-            except (TypeError, ValueError):
-                pass
-        self._apply_theme()
-        self._fit_height()
-        self._render()
 
     # ---- hover / drag / resize
     def _show_controls(self) -> None:
@@ -621,17 +564,16 @@ class DesktopOverlayApp:
         pad_bottom = 18
         usable_w = max(200, self.win_w - pad_x * 2)
 
-        family = "Segoe UI" if sys.platform == "win32" else "Helvetica"
         font = self._font()
         line_h = self._line_height(font)
 
         items = self.state.visible_items()
-        transparent_mode = self.theme == "transparent" and self._supports_chroma_transparency()
+        transparent_mode = self.theme == "transparent" and WINDOWS
 
         if not items:
             hint_text = self.state.hint
             if hint_text:
-                hint_font = self.tkfont.Font(family=family, size=max(13, int(self.font_size * 0.62)), weight="bold")
+                hint_font = self.tkfont.Font(family=FONT_FAMILY, size=max(13, int(self.font_size * 0.62)), weight="bold")
                 y = self.win_h - pad_bottom
                 if transparent_mode:
                     self._draw_outlined_text(pad_x, y, hint_text, hint_font, "#e5e5e5", "#000000")
@@ -690,9 +632,6 @@ class DesktopOverlayApp:
             if ev is None or ev.get("type") == "close":
                 self._close()
                 return
-            if ev.get("type") == "config":
-                self._apply_config(ev)
-                continue
             if self.state.apply(ev):
                 dirty = True
         if dirty:

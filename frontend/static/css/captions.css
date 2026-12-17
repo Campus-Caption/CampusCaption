@@ -1,9 +1,0 @@
-.cap-box { overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
-.cap-scroll { overflow-y: auto; scrollbar-width: none; text-align: left; }
-.cap-scroll::-webkit-scrollbar { display: none; }
-.cap-line { margin: 0 0 .35em; line-height: 1.35; overflow-wrap: anywhere; }
-.cap-line.live .tentative { opacity: .6; }
-/* Speaker tag once two microphones are used: bold text label plus a colour, never colour alone. */
-.cap-speaker { font-weight: 800; font-size: .8em; letter-spacing: .02em; }
-.cap-line[data-speaker="1"] .cap-speaker { color: var(--speaker-1, #ff0350); }
-.cap-line[data-speaker="2"] .cap-speaker { color: var(--speaker-2, #d4d4d4); }

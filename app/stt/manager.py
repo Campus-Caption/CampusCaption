@@ -13,17 +13,17 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from app.core.config import Settings
-from app.stt.audio import pcm16_to_float
+from app.config import Settings
 from app.stt.models import LOCAL_MODELS, LocalModels
-from app.stt.polish import ClaudePolisher
-from app.stt.recognizers import ChunkedRecognizer, Recognizer
+from app.stt.recognizers import ChunkedRecognizer
 from app.stt.types import SAMPLE_RATE, SessionSettings
 
 log = logging.getLogger("campuscaption.stt")
 
 MAX_PENDING_SECONDS = 10      # audio buffered while the recognizer is still starting
 MAX_HISTORY = 3000
+MAX_SESSIONS = 4              # caption sessions streaming at the same time
+SESSION_RETENTION_S = 12 * 3600  # an idle session stays readable this long
 MAX_MICS = 2                  # e.g. lecturer lav mic + audience mic
 CROSSTALK_WINDOW_S = 6.0      # a sentence repeated by the other mic within this window is a duplicate
 CROSSTALK_SIMILARITY = 0.8
@@ -63,14 +63,11 @@ class Utterance:
     start: float
     end: float
     text: str
-    raw: str
-    polished: bool = False
-    model: str = ""
     speaker: int = 1  # microphone number
 
     def public(self) -> dict:
         return {"utterance": self.id, "text": self.text, "start": round(self.start, 2), "end": round(self.end, 2),
-                "polished": self.polished, "speaker": self.speaker}
+                "speaker": self.speaker}
 
 
 class Subscriber:
@@ -109,7 +106,7 @@ class Channel:
     def __init__(self, number: int) -> None:
         self.number = number
         self.ingest_active = False
-        self.rec: Recognizer | None = None
+        self.rec: ChunkedRecognizer | None = None
         self.pending: deque[np.ndarray] = deque()
         self.pending_n = 0
         self.dropped_samples = 0
@@ -127,7 +124,6 @@ class CaptionSession:
         self.code = code  # short room code for students (see SessionManager.by_code)
         self.settings = settings
         self.mgr = manager
-        self.created = time.time()
         self.touched = time.time()
         self.t0 = time.monotonic()
         self.channels: dict[int, Channel] = {n: Channel(n) for n in range(1, MAX_MICS + 1)}
@@ -148,9 +144,6 @@ class CaptionSession:
     def multi_mic(self) -> bool:
         return len(self.mics_used) > 1
 
-    def channel(self, n: int) -> Channel:
-        return self.channels[n]
-
     # ------------------------------------------------------------------ fan-out
     def subscribe(self, words: int = 0) -> Subscriber:
         """`words`: the first snapshot carries the last sentences totalling at least this many words (phones
@@ -170,7 +163,7 @@ class CaptionSession:
 
     def public_settings(self) -> dict:
         s = self.settings
-        return {"local_model": s.local_model, "language": s.language, "polish": s.polish,
+        return {"local_model": s.local_model, "language": s.language,
                 "speakers": list(s.speakers), "multi_mic": self.multi_mic}
 
     def snapshot(self, words: int = 0) -> dict:
@@ -200,15 +193,9 @@ class CaptionSession:
         listening = any(c.rec is not None for c in self.channels.values())
         self._set_status("listening" if listening else "idle", "")
 
-    def latest_text(self) -> str:
-        parts = [u.text for u in list(self.history)[-3:]]
-        for lv in self.live.values():
-            parts.append((lv["committed"] + " " + lv["tentative"]).strip())
-        return " ".join(parts)
-
     # ------------------------------------------------------------------ audio in
     async def feed(self, data: bytes, mic: int = 1) -> None:
-        x = pcm16_to_float(data)
+        x = np.frombuffer(data[: len(data) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
         if not x.size:
             return
         ch = self.channels[mic]
@@ -267,7 +254,7 @@ class CaptionSession:
             running = [c for c in self.channels.values() if c.rec is not None]
             if not running or not changed:
                 return
-            fresh: dict[int, Recognizer] = {}
+            fresh: dict[int, ChunkedRecognizer] = {}
             try:
                 for ch in running:
                     fresh[ch.number] = await self._start_new(ch, "Switching speech recognition…")
@@ -292,7 +279,7 @@ class CaptionSession:
             ch.pending_n -= len(chunk)
             await ch.rec.feed(chunk)
 
-    async def _start_new(self, ch: Channel, message: str) -> Recognizer:
+    async def _start_new(self, ch: Channel, message: str) -> ChunkedRecognizer:
         self._set_status("loading", message, 0.0)
         tracker = asyncio.create_task(self._track_loading())
         try:
@@ -318,7 +305,7 @@ class CaptionSession:
                 self._set_status("loading", st["message"] or "Loading model…", st["progress"])
             await asyncio.sleep(0.8)
 
-    async def _build(self, ch: Channel) -> Recognizer:
+    async def _build(self, ch: Channel) -> ChunkedRecognizer:
         s = self.settings
         ch.generation += 1
         gen = ch.generation
@@ -355,7 +342,7 @@ class CaptionSession:
                 break
             if u.speaker == ch.number:
                 continue
-            other = _letters(u.raw)
+            other = _letters(u.text)
             if other and difflib.SequenceMatcher(None, mine, other, autojunk=False).ratio() >= CROSSTALK_SIMILARITY:
                 return True
         return False
@@ -386,22 +373,9 @@ class CaptionSession:
             if not text or (self.multi_mic and self._is_crosstalk(ch, text, end)):
                 self.broadcast({"type": "final", "utterance": gid, "text": ""})
                 return
-            u = Utterance(gid, max(0.0, end - max(0.0, ev["end"] - ev["start"])), end, text, text,
-                          model=self.settings.local_model, speaker=speaker)
+            u = Utterance(gid, max(0.0, end - max(0.0, ev["end"] - ev["start"])), end, text, speaker=speaker)
             self.history.append(u)
             self.broadcast({"type": "final", **u.public(), "latency": ev.get("latency", 0.0)})
-            if self.settings.polish and self.mgr.polisher is not None:
-                asyncio.ensure_future(self._polish(u))
-
-    async def _polish(self, u: Utterance) -> None:
-        polisher = self.mgr.polisher
-        if polisher is None:
-            return
-        context = [x.text for x in list(self.history)[-4:-1]]
-        better = await polisher.polish(u.raw, context)
-        if better and better != u.text:
-            u.text, u.polished = better, True
-            self.broadcast({"type": "revise", "utterance": u.id, "text": better})
 
     # ------------------------------------------------------------------ misc
     def clear(self) -> None:
@@ -425,7 +399,6 @@ class SessionManager:
         self.cfg = cfg
         self.models = LocalModels(cfg)
         self.sessions: dict[str, CaptionSession] = {}
-        self.polisher = ClaudePolisher(cfg.anthropic_api_key, cfg.claude_model) if cfg.anthropic_api_key else None
         self._janitor: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ setup / teardown
@@ -440,11 +413,9 @@ class SessionManager:
         for s in list(self.sessions.values()):
             await s.end(flush=False)
         self.models.shutdown()
-        if self.polisher:
-            await self.polisher.aclose()
 
     async def _sweep(self) -> None:
-        keep = self.cfg.stt_session_retention_hours * 3600
+        keep = SESSION_RETENTION_S
         while True:
             await asyncio.sleep(600)
             now = time.time()
@@ -465,13 +436,9 @@ class SessionManager:
             raise EngineUnavailable(reason)
 
     def engines(self) -> dict:
-        c = self.cfg
         return {
             "models": [self.models.status(k) for k in LOCAL_MODELS],
             "privacy": "Audio is processed only by this CampusCaption server, never recorded or sent to third parties.",
-            "polish": {"available": self.polisher is not None, "model": c.claude_model,
-                       "reason": "" if self.polisher else "ANTHROPIC_API_KEY is missing",
-                       "privacy": "Finished sentences (text only) are sent to Anthropic."},
             "defaults": self.default_settings().model_dump(),
         }
 
@@ -481,7 +448,7 @@ class SessionManager:
             if not s.ingest_active and not s.subs:
                 self.sessions.pop(sid, None)
         live = [s for s in self.sessions.values() if s.ingest_active]
-        if len(live) >= self.cfg.stt_max_sessions:
+        if len(live) >= MAX_SESSIONS:
             raise TooManySessions()
         s = CaptionSession(self, settings or self.default_settings(), code=self._new_code())
         self.sessions[s.id] = s

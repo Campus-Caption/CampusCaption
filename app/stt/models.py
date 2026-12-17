@@ -14,14 +14,22 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Protocol
 
 import numpy as np
 
-from app.core.config import Settings
-from app.stt.engines.base import BatchEngine
+from app.config import Settings
 
 log = logging.getLogger("campuscaption.stt")
+
+THREADS = max(1, min(8, os.cpu_count() or 2))  # CPU threads for local inference
+
+
+class BatchEngine(Protocol):
+    """A local model: transcribes one finished buffer (float32 mono 16 kHz) to plain text. Blocking."""
+
+    def transcribe(self, audio: np.ndarray, language: str | None) -> str: ...
+
 
 LOCAL_MODELS: dict[str, dict] = {
     "nemotron": {
@@ -51,7 +59,7 @@ LOCAL_MODELS: dict[str, dict] = {
     "voxtral": {
         "label": "Mistral Voxtral Mini 4B Realtime (best accuracy, NVIDIA GPU)",
         "needs": ("torch", "transformers", "mistral_common"),
-        "pip": "-r requirements-voxtral.txt",
+        "pip": "torch transformers mistral-common[audio]",
         "size": "9 GB",
     },
 }
@@ -62,19 +70,17 @@ Factory = Callable[[Settings, str, Callable[[float, str], None]], BatchEngine]
 def _parakeet_factory(cfg: Settings, key: str, progress) -> BatchEngine:
     from app.stt.engines import parakeet
 
-    override = os.environ.get("STT_PARAKEET_DIR")
-    folder = Path(override) if override else parakeet.ensure_model(Path(cfg.stt_model_dir), progress)
+    folder = parakeet.ensure_model(Path(cfg.stt_model_dir), progress)
     progress(0.98, "Starting model")
-    return parakeet.ParakeetEngine(folder, cfg.resolved_threads)
+    return parakeet.ParakeetEngine(folder, THREADS)
 
 
 def _nemotron_factory(cfg: Settings, key: str, progress) -> BatchEngine:
     from app.stt.engines import nemotron
 
-    override = os.environ.get("STT_NEMOTRON_DIR")
-    folder = Path(override) if override else nemotron.ensure_model(Path(cfg.stt_model_dir), progress)
+    folder = nemotron.ensure_model(Path(cfg.stt_model_dir), progress)
     progress(0.98, "Starting model")
-    return nemotron.NemotronEngine(folder, cfg.resolved_threads)
+    return nemotron.NemotronEngine(folder, THREADS)
 
 
 def _voxtral_factory(cfg: Settings, key: str, progress) -> BatchEngine:
@@ -87,7 +93,7 @@ def _whisper_factory(cfg: Settings, key: str, progress) -> BatchEngine:
     from app.stt.engines.whisper import WhisperEngine
 
     progress(0.1, "Loading model")
-    return WhisperEngine(key, str(Path(cfg.stt_model_dir) / "whisper"), cfg.stt_device, cfg.resolved_threads)
+    return WhisperEngine(key, str(Path(cfg.stt_model_dir) / "whisper"), cfg.stt_device, THREADS)
 
 
 # Tests replace entries here with fakes.
@@ -109,7 +115,6 @@ class _Entry:
         self.error = ""
         self.engine: BatchEngine | None = None
         self.task: asyncio.Task | None = None
-        self.loaded_at = 0.0
 
 
 class LocalModels:
@@ -181,7 +186,7 @@ class LocalModels:
             log.exception("Loading local model %s failed", key)
             self._set(key, state="error", error=str(exc)[:300], message="")
             raise
-        self._set(key, state="ready", engine=engine, progress=1.0, message="", loaded_at=time.time())
+        self._set(key, state="ready", engine=engine, progress=1.0, message="")
         return engine
 
     def warm(self, key: str) -> None:

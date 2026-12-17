@@ -3,7 +3,7 @@
 The most accurate local model, and the heaviest: 4B parameters, meant for an NVIDIA GPU (about 16 GB of video
 memory, bfloat16). It transcribes many languages and detects the language itself, so the language hint is not
 used. Weights (~9 GB) are downloaded once from Hugging Face into STT_MODEL_DIR/hf; after that it runs offline.
-Needs: pip install -r requirements-voxtral.txt (PyTorch, transformers >= 5.2, mistral-common).
+Needs the optional Voxtral lines in requirements.txt (PyTorch, transformers >= 5.2, mistral-common).
 Check the licence on the model card before using it.
 """
 from __future__ import annotations
@@ -34,8 +34,6 @@ def pick_device(requested: str, cuda_available: bool) -> str:
 
 
 class VoxtralEngine:
-    label = "Voxtral Mini 4B Realtime"
-
     def __init__(self, device: str, progress=None) -> None:
         import torch
         from transformers import AutoProcessor, VoxtralRealtimeForConditionalGeneration

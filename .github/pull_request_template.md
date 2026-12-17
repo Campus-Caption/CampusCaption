@@ -7,6 +7,6 @@ Closes #
 -
 
 **Checklist**
-- [ ] `docker compose up --build` still starts
+- [ ] `pytest` passes and `run.bat` still starts
 - [ ] No audio files, passwords or `.env` in this PR
 - [ ] Docs updated if needed
