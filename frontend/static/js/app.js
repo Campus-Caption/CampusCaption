@@ -291,10 +291,12 @@ function consolePage() {
   // once with setup-overlay-link.ps1, starts this computer's Python, which runs the caption bar straight from the
   // server. Nothing is downloaded or saved; the bar follows whichever session is running.
   async function openRemoteOverlay() {
-    await ensureSession();
+    if (!(await ensureSession())) return;
+    S.openingLink = true; // this link never leaves the page, so don't ask "Leave site?" while captions run
     location.href = "campuscaption://open";
-    notice("Opening the caption bar… Nothing appears? Run setup-overlay-link.ps1 on this computer once (see README).",
-      "info");
+    setTimeout(() => { S.openingLink = false; }, 1000);
+    notice("Opening the caption bar… Nothing appears? This computer needs Python and one run of "
+      + "setup-overlay-link.ps1 (see README). Captions in this console work without it.", "info");
     setTimeout(() => notice(""), 8000);
   }
 
@@ -639,7 +641,7 @@ function consolePage() {
     $("share-copy").onclick = (e) => copy(S.joinUrl, e.target);
     $("export").onclick = exportTranscript;
     $("end").onclick = endSession;
-    window.addEventListener("beforeunload", (e) => { if (S.wantOn) { e.preventDefault(); e.returnValue = ""; } });
+    window.addEventListener("beforeunload", (e) => { if (S.wantOn && !S.openingLink) { e.preventDefault(); e.returnValue = ""; } });
   }
   init();
 }
