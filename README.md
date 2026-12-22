@@ -17,10 +17,15 @@ and never sent anywhere. Students don't need an app or an account: they scan a Q
 
 ## What it looks like
 
-**The lecturer's console.** Pick a microphone and a speech model, press *Start captions*, and the captions appear
-live. Finished sentences settle; the sentence being spoken is shown in lighter grey until the model is sure.
+**In the lecture hall.** The captions float over your slides while you speak, so everyone can read along without
+looking away from them.
 
-<img src="docs/images/console.png" alt="Lecturer console with live captions" width="100%">
+<img src="docs/images/overlay.png" alt="Live captions floating over a lecture slide" width="100%">
+
+**The lecturer's console.** Pick a microphone and a speech model, press *Start captions*, and the captions appear
+live. The sentence being spoken is shown in lighter grey until the model is sure.
+
+<img src="docs/images/console.png" alt="Lecturer console showing the current caption" width="100%">
 
 **On the students' phones.** Large, readable text that follows the lecture. Students choose their own text size and
 colours (dark, light or high contrast), can scroll back to re-read, and jump back to live with one tap.
