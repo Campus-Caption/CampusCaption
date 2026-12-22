@@ -56,6 +56,42 @@ class Settings(BaseSettings):
     stt_preload: bool = True                   # load the default local model at startup
     stt_max_sessions: int = 4                  # simultaneously open caption sessions
     stt_session_retention_hours: int = 12      # how long a finished session stays readable
+
+    # --- Test switches (all defaults = the original behaviour) ----------------
+    stt_beam_size: int = 1                     # Whisper beam for finished sentences (1 = greedy, as before)
+    stt_preview_beam_size: int = 1             # Whisper beam for live previews (keep 1: previews must be fast)
+    stt_terms_file: str = ""                   # course terms, one per line; re-read when the file changes
+    stt_terms_as: str = "hotwords"             # hotwords | prompt (how the terms reach Whisper)
+    stt_context_previous: bool = False         # give Whisper the previous sentence as context
+    stt_no_speech_max: float = 0.6             # drop Whisper segments with a higher no-speech probability
+    stt_hallucination_silence: float = 0.0     # >0: skip silences longer than this (s) inside a sentence
+    stt_filter_file: str = ""                  # extra phrases to drop when they are the whole sentence
+    stt_vad_threshold: float = 0.5             # voice detector: probability that counts as speech
+    stt_vad_neg_threshold: float = 0.35        # ... and that counts as silence again
+    stt_start_ms: int = 96                     # speech needed before a sentence starts
+    stt_end_silence_ms: int = 640              # silence that ends a sentence
+    stt_max_utterance_s: float = 12.0          # longest sentence before a forced cut
+    stt_partial_interval: float = 0.6          # minimum time between live previews (s)
+    stt_partial_min_s: float = 0.7             # speech needed before the first preview (s)
+    stt_latency_log: bool = False              # log delay and length of every finished sentence
+    # Pause handling (10 Dec): a breath pause inside a sentence must not cut it into a wrong fragment
+    stt_endpoint_mode: str = "fixed"           # fixed (original) | smart: after stt_end_silence_ms the sentence
+                                               # only ends if the live text looks finished, else waits longer
+    stt_smart_max_ms: int = 1200               # smart: longest silence before a sentence ends anyway
+    stt_join_pieces: bool = False              # re-read a piece together with the line before it and fix that line
+    stt_join_pause_s: float = 1.2              # ... only when the pause between them was at most this long
+    stt_join_max_s: float = 15.0               # ... and the joined audio is at most this long
+    # Whisper variants and decoding (11 Dec): for the Whisper lab and the testing app
+    stt_whisper_model: str = ""                # "" = the app's choice; e.g. large-v3, or a Hugging Face CT2 repo id
+    stt_compute_type: str = ""                 # "" = float16 on GPU; e.g. int8_float16 (less memory)
+    stt_temperature_fallback: bool = False     # re-decode at higher temperature when the text loops (Whisper's own guard)
+    stt_worker_script: str = ""                # test kit night_engines.py: runs Cohere / Qwen in their own Python
+    stt_worker_python_hf: str = ""             # e.g. ~/night/venv-hf/bin/python (Cohere)
+    stt_worker_python_qwen: str = ""           # e.g. ~/night/venv-qwen/bin/python (Qwen3-ASR)
+    stt_worker_models: str = ""                # folder with downloaded models (~/night/models); empty = Hugging Face names
+    stt_one_model: bool = False                # keep only one model in GPU memory (switching unloads the other)
+    stt_terms_min_beam: int = 5                # with a term list, finished sentences use at least this beam (beam 1 + list loops)
+
     anthropic_api_key: str = ""                # enables the optional Claude clean-up of captions
     claude_model: str = "claude-haiku-5-5"
 
