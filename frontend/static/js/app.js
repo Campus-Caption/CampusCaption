@@ -327,10 +327,12 @@ function consolePage() {
   // server. Nothing is downloaded or saved; the bar shows this session and closes when it ends.
   async function openRemoteOverlay() {
     if (!(await ensureSession())) return;
+    // laptops with an older setup open a bar that doesn't know its lecture: tell the server which one it is
+    await api(`/api/captions/session/${S.sessionId}/remote-overlay`, { method: "POST" }).catch(() => {});
     S.openingLink = true; // this link never leaves the page, so don't ask "Leave site?" while captions run
     location.href = `campuscaption://open?session=${S.sessionId}`;
     setTimeout(() => { S.openingLink = false; }, 1000);
-    notice("Opening the caption bar. If nothing appears, run setup-overlay-link.ps1 once on this computer.");
+    notice("Opening the caption bar. If nothing appears, this computer is not set up for it yet.");
     setTimeout(() => notice(""), 8000);
   }
 

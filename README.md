@@ -142,8 +142,8 @@ it only shows whether a model works and is fast enough. For a realistic comparis
   automatically*.
 - **Several lecturers share one server.** Each one opens the page and gets their own session, room code and QR code.
   They can't see or end each other's sessions.
-- **The server runs on another machine** (e.g. a GPU server reached through SSH). Set up your laptop once (needs
-  Python; repeat it after an update of this script), then the *Desktop overlay* button opens the caption bar as usual:
+- **The server runs on another machine** (e.g. a GPU server reached through SSH). Each laptop is set up once (needs
+  Python), then the *Desktop overlay* button opens the caption bar as usual:
 
   ```
   powershell -ExecutionPolicy Bypass -File setup-overlay-link.ps1

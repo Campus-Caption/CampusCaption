@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
+from app import api
 from app.stt import recognizers
 from app.stt.audio_level import AudioLevel
 from app.stt.engines.worker import WorkerEngine
@@ -165,6 +166,17 @@ def test_caption_bar_is_tied_to_the_lecturers_own_session(client):
     assert client.get('/api/captions/overlay.py?session="+evil').status_code == 422
 
 
+def test_a_laptop_with_the_old_setup_gets_the_lecture_whose_button_was_clicked(client):
+    mine, other = new_session(client), new_session(client)
+    url = f"/api/captions/session/{mine['session_id']}/remote-overlay"
+    assert client.post(url, headers={"X-Session-Key": other["key"]}).status_code == 403
+    assert client.post(url, headers={"X-Session-Key": mine["key"]}).status_code == 200
+    # a colleague with the new setup in between keeps their own lecture and does not use up the click
+    assert f'REMOTE_SESSION = "{other["session_id"]}"' in client.get(f"/api/captions/overlay.py?session={other['session_id']}").text
+    assert f'REMOTE_SESSION = "{mine["session_id"]}"' in client.get("/api/captions/overlay.py").text
+    assert 'REMOTE_SESSION = ""' in client.get("/api/captions/overlay.py").text  # one click, one bar
+
+
 # ------------------------------------------------------------------ weak microphones
 def _level(amp, noise=0.0, seconds=6.0):
     rng, lv = np.random.default_rng(0), AudioLevel()
@@ -221,6 +233,40 @@ def test_slides_that_unpack_to_gigabytes_are_refused(monkeypatch):
     assert slide_terms(pptx(slide)) == ["PyTorch"]
     with pytest.raises(UnreadableSlides):
         slide_terms(pptx(slide, slide))  # each slide is small enough, together they are not
+
+
+def test_slides_packed_in_an_unusual_way_are_refused():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_BZIP2) as z:
+        z.writestr("ppt/slides/slide1.xml", "<a:t>PyTorch</a:t>")
+    with pytest.raises(UnreadableSlides):
+        slide_terms(buf.getvalue())
+
+
+def _hangs(pipe):
+    pipe.recv_bytes()
+    time.sleep(60)
+
+
+def _dies(pipe):
+    raise SystemExit(1)
+
+
+@pytest.mark.parametrize("child", [_hangs, _dies])
+def test_a_slide_file_that_never_finishes_is_given_up(child):
+    t0 = time.monotonic()
+    with pytest.raises(UnreadableSlides):
+        terms_module.read_slides(b"x" * 1_000_000, timeout=3, child=child)
+    assert time.monotonic() - t0 < 15
+
+
+def test_only_one_slide_file_is_read_at_a_time(client, monkeypatch):
+    class Busy:
+        locked = staticmethod(lambda: True)
+
+    assert client.post("/api/captions/terms", content=pptx("<a:t>PyTorch</a:t>")).json() == {"terms": ["PyTorch"]}
+    monkeypatch.setattr(api, "_reading_slides", Busy)
+    assert client.post("/api/captions/terms", content=b"x").status_code == 429
 
 
 @pytest.mark.parametrize("heard,shown", [

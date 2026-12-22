@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import io
+import multiprocessing as mp
 import re
 import zipfile
 from collections import Counter
@@ -18,6 +19,8 @@ MAX_TERM_CHARS = 40
 MAX_PAGES = 400
 MAX_UNPACKED = 30_000_000   # bytes of all slides together, unpacked: a tiny zip can hold gigabytes
 MAX_PDF_TEXT = 2_000_000    # characters
+READ_TIMEOUT_S = 20
+READ_MEMORY = 1_500_000_000 # bytes of address space for the reading process (Linux)
 _TOKEN = re.compile(r"[^\W_]+(?:[-.+#][^\W_]+)*[+#]*", re.UNICODE)
 _LETTERS = re.compile(r"[\W_]+", re.UNICODE)
 
@@ -32,11 +35,14 @@ def _pptx_pages(data: bytes) -> list[str]:
         slides = [i for i in z.infolist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", i.filename)]
         pages, left = [], MAX_UNPACKED
         for info in slides[:MAX_PAGES]:
+            # other methods unpack everything at once, whatever size we ask for; PowerPoint never uses them
+            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) or info.file_size > left:
+                raise UnreadableSlides("This PowerPoint file cannot be read.")
             with z.open(info) as fh:
                 raw = fh.read(left + 1)
             left -= len(raw)
             if left < 0:
-                raise UnreadableSlides("These slides hold too much text.")
+                raise UnreadableSlides("This PowerPoint file cannot be read.")
             xml = raw.decode("utf-8", "replace")
             paragraphs = re.split(r"</a:p>", xml)  # one word can be split over several runs, so join runs directly
             pages.append("\n".join(html.unescape("".join(re.findall(r"<a:t>([^<]*)</a:t>", p))) for p in paragraphs))
@@ -55,6 +61,43 @@ def _pdf_pages(data: bytes) -> list[str]:
         if left <= 0:
             break
     return pages
+
+
+def _read_in_child(pipe) -> None:
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (READ_MEMORY, READ_MEMORY))
+    except (ImportError, ValueError, OSError):
+        pass  # Windows: the time limit has to do
+    try:
+        pipe.send((True, slide_terms(pipe.recv_bytes())))
+    except UnreadableSlides as exc:
+        pipe.send((False, str(exc)))
+
+
+def read_slides(data: bytes, timeout: float = READ_TIMEOUT_S, child=_read_in_child) -> list[str]:
+    """slide_terms() in a process of its own that is stopped after `timeout`: a file made to waste time or memory
+    must not slow down the captions of everybody on this server. Blocking."""
+    ctx = mp.get_context("spawn")
+    ours, theirs = ctx.Pipe()
+    proc = ctx.Process(target=child, args=(theirs,), name="campuscaption-slides", daemon=True)
+    proc.start()
+    theirs.close()
+    try:
+        ours.send_bytes(data)
+        if not ours.poll(timeout):
+            raise UnreadableSlides("Reading this file takes too long. Try a smaller one.")
+        ok, value = ours.recv()
+    except (EOFError, OSError) as exc:
+        raise UnreadableSlides("This file could not be read.") from exc
+    finally:
+        proc.kill()
+        proc.join(5)
+        ours.close()
+    if not ok:
+        raise UnreadableSlides(value)
+    return value
 
 
 def slide_terms(data: bytes) -> list[str]:

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.config import get_settings, url_is_loopback
 from app.desktop_overlay import DesktopOverlayManager, launcher_source
 from app.stt.manager import LOST_FOR_S, CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
-from app.stt.terms import UnreadableSlides, slide_terms
+from app.stt.terms import UnreadableSlides, read_slides
 from app.stt.types import SessionSettings
 
 log = logging.getLogger("campuscaption.api")
@@ -27,7 +27,9 @@ MAX_SNAPSHOT_WORDS = 1000
 SECRET_HEADER = "X-Lecturer-Secret"
 KEY_HEADER = "X-Session-Key"
 AUTH_TIMEOUT_S = 5.0
-_reading_slides = asyncio.Semaphore(1)
+SLIDES_UPLOAD_S = 60
+_reading_slides = asyncio.Lock()
+BAR_WAIT_S = 60  # the browser may first ask whether it may open the caption bar
 
 
 # --------------------------------------------------------------------------- request / response bodies
@@ -208,19 +210,27 @@ def audience(s: CaptionSession = Depends(owned_session)):
 
 
 @router.post("/captions/terms", dependencies=[Depends(require_lecturer)])
-async def read_slides(request: Request):
+async def slides_to_terms(request: Request):
     """Technical terms of a .pptx / .pdf sent as the request body. The file is read in memory and forgotten
     (a multipart upload would be spooled to disk)."""
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_SLIDES_BYTES:
-            raise _http(413, "too_large", "This file is too large (60 MB at most).")
-    try:
-        async with _reading_slides:  # one file at a time, so uploads cannot slow down running captions
-            return {"terms": await asyncio.to_thread(slide_terms, bytes(data))}
-    except UnreadableSlides as exc:
-        raise _http(422, "unreadable_slides", str(exc))
+    async def body() -> bytes:
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_SLIDES_BYTES:
+                raise _http(413, "too_large", "This file is too large (60 MB at most).")
+        return bytes(data)
+
+    if _reading_slides.locked():  # nobody waits in line with 60 MB in memory
+        raise _http(429, "busy", "Somebody else is adding slides right now. Try again in a moment.")
+    async with _reading_slides:
+        try:
+            data = await asyncio.wait_for(body(), SLIDES_UPLOAD_S)
+            return {"terms": await asyncio.to_thread(read_slides, data)}
+        except asyncio.TimeoutError:
+            raise _http(408, "too_slow", "The upload took too long.")
+        except UnreadableSlides as exc:
+            raise _http(422, "unreadable_slides", str(exc))
 
 
 @router.delete("/captions/session/{session_id}")
@@ -257,13 +267,26 @@ def current_session(manager: SessionManager = Depends(get_manager)):
     return {"session_id": s.id if s else None}
 
 
+@router.post("/captions/session/{session_id}/remote-overlay", dependencies=[Depends(require_local_client)])
+def expect_remote_overlay(request: Request, s: CaptionSession = Depends(owned_session)):
+    """The lecturer just clicked "Desktop overlay" on another computer: the next caption bar that does not say which
+    lecture it wants gets this one. Laptops set up before links named the lecture open such a bar."""
+    request.app.state.bar_expected = (s.id, time.monotonic())
+    return {"ok": True}
+
+
 @router.get("/captions/overlay.py", dependencies=[Depends(require_local_client)])
 def desktop_overlay_script(request: Request, session: str = Query("", pattern=r"^[0-9a-f-]{0,36}$")):
     """The caption bar for the lecturer's own computer, for when this server cannot open a window itself (e.g. a
     GPU machine behind an SSH tunnel). The laptop runs it straight from here, nothing is saved:
     python -c "import urllib.request as u; exec(u.urlopen('http://localhost:8080/api/captions/overlay.py').read())"
-    `?session=`: show this lecture. Without it the bar shows the newest one, which on a shared server may be a
-    colleague's. Only through the tunnel (local clients), like the other overlay endpoints."""
+    `?session=`: show this lecture. Without it: the one whose button was clicked last, else the newest.
+    Only through the tunnel (local clients), like the other overlay endpoints."""
+    expected, clicked = getattr(request.app.state, "bar_expected", ("", 0.0))
+    if session == expected or not session:
+        request.app.state.bar_expected = ("", 0.0)  # used up
+        if not session and expected and time.monotonic() - clicked < BAR_WAIT_S:
+            session = expected
     return PlainTextResponse(launcher_source(str(request.base_url), session), media_type="text/plain; charset=utf-8",
                              headers={"Cache-Control": "no-store"})
 
