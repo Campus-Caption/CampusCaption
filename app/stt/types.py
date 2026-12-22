@@ -9,7 +9,10 @@ SAMPLE_RATE = 16_000   # every engine receives 16 kHz mono float32
 FRAME = 512            # Silero VAD frame: 32 ms at 16 kHz
 FRAME_SECONDS = FRAME / SAMPLE_RATE
 
-LocalModel = Literal["nemotron", "parakeet", "whisper-turbo", "whisper-small", "voxtral"]
+LocalModel = Literal["nemotron", "parakeet", "whisper-turbo", "whisper-small", "voxtral", "cohere", "cohere-nano",
+                     "qwen3-asr", "c-fixed-1200", "c-fixed-900", "c-fixed-750", "c-smart-600", "w-fixed-1200",
+                     "w-fixed-900", "w-fixed-640", "w-smart-600", "n-fixed-1200", "n-smart-600", "q-fixed-1200",
+                     "q-smart-600"]
 
 
 class SessionSettings(BaseModel):

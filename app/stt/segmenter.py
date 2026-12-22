@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import dataclass
+from typing import Callable
 
 import numpy as np
 
@@ -44,11 +45,18 @@ class Segmenter:
         tail_ms: int = 192,
         min_speech_ms: int = 200,
         max_utterance_s: float = 14.0,
+        max_end_ms: int | None = None,
+        may_end: Callable[[float], bool] | None = None,
     ) -> None:
+        """`may_end` (optional, "smart ending"): once `end_ms` of silence is reached it is asked whether the
+        sentence looks finished, with the seconds of audio up to the last speech. False = keep waiting, up to
+        `max_end_ms` of silence, then the sentence ends anyway. Without it, `end_ms` alone decides (original)."""
         f = FRAME_SECONDS * 1000
         self.threshold, self.neg_threshold = threshold, neg_threshold
         self._start_frames = max(1, math.ceil(start_ms / f))
         self._end_frames = max(1, math.ceil(end_ms / f))
+        self._max_end_frames = max(self._end_frames, math.ceil(max_end_ms / f)) if max_end_ms else self._end_frames
+        self._may_end = may_end
         self._tail_frames = math.ceil(tail_ms / f)
         self._min_voiced = max(1, math.ceil(min_speech_ms / f))
         self._max_frames = int(max_utterance_s / FRAME_SECONDS)
@@ -66,6 +74,21 @@ class Segmenter:
     @property
     def duration(self) -> float:
         return len(self._frames) * FRAME_SECONDS
+
+    @property
+    def silence(self) -> float:
+        """Seconds of silence at the end of the current utterance (0 while speaking or idle)."""
+        return self._silence_run * FRAME_SECONDS if self.in_speech else 0.0
+
+    @property
+    def at_end_threshold(self) -> bool:
+        """True on the frame where the silence first reaches end_ms."""
+        return self.in_speech and self._silence_run == self._end_frames
+
+    @property
+    def voiced_until(self) -> float:
+        """Seconds from the utterance start to the end of its last speech."""
+        return (len(self._frames) - self._silence_run) * FRAME_SECONDS
 
     @property
     def position(self) -> float:
@@ -105,7 +128,9 @@ class Segmenter:
         elif prob < self.neg_threshold:
             self._silence_run += 1
 
-        if self._silence_run >= self._end_frames:
+        if self._silence_run >= self._end_frames and (
+                self._may_end is None or self._silence_run >= self._max_end_frames
+                or self._may_end(self.voiced_until)):
             keep = len(self._frames) - self._silence_run + self._tail_frames
             events.append(self._finish(keep, "silence"))
         elif len(self._frames) >= self._max_frames:

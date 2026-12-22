@@ -14,7 +14,7 @@ _HALLUCINATIONS = {
     "subtitles by the amara.org community",
 }
 
-_LOOP = re.compile(r"(\b[\w'’-]+(?:\s+[\w'’-]+){0,5}?)(?:\s+\1\b){3,}", re.IGNORECASE | re.UNICODE)
+_LOOP = re.compile(r"(\b[\w'’-]+(?:\s+[\w'’-]+){0,5}?)(?:[\s,;.]+\1\b){3,}", re.IGNORECASE | re.UNICODE)
 
 
 def clean(text: str) -> str:
@@ -22,6 +22,11 @@ def clean(text: str) -> str:
     if not text:
         return ""
     text = _LOOP.sub(r"\1", text)
-    if text.lower().strip(" .!") in _HALLUCINATIONS:
+    key = text.lower().strip(" .!")
+    if key in _HALLUCINATIONS:
+        return ""
+    from app.stt import tuning  # test switch: extra phrases from STT_FILTER_FILE
+
+    if key in tuning.extra_phrases():
         return ""
     return text

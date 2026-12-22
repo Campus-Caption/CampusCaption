@@ -15,7 +15,7 @@ import numpy as np
 
 from app.core.config import Settings
 from app.stt.audio import pcm16_to_float
-from app.stt.models import LOCAL_MODELS, LocalModels
+from app.stt.models import base_key, LOCAL_MODELS, LocalModels
 from app.stt.polish import ClaudePolisher
 from app.stt.recognizers import ChunkedRecognizer, Recognizer
 from app.stt.types import SAMPLE_RATE, SessionSettings
@@ -258,9 +258,12 @@ class CaptionSession:
             self._refresh_status()
 
     async def apply_settings(self, new: SessionSettings) -> None:
-        self.mgr.check_engine(new)
+        self.mgr.check_engine(new, self)
         async with self._lock:
             old = self.settings
+            if self.mgr.cfg.stt_one_model and base_key(old.local_model) != base_key(new.local_model):
+                await self._swap_model(old, new)
+                return
             self.settings = new
             self.broadcast({"type": "settings", "settings": self.public_settings()})
             changed = (old.local_model, old.language) != (new.local_model, new.language)
@@ -285,6 +288,38 @@ class CaptionSession:
                     await previous.stop(True)
                 except Exception:
                     log.exception("Stopping previous recognizer failed")
+
+    async def _swap_model(self, old: SessionSettings, new: SessionSettings) -> None:
+        """Only one model fits in memory (STT_ONE_MODEL): let the old model finish its sentence first, then load
+        the new one. Audio that arrives meanwhile is kept and captioned by the new model."""
+        running = [c for c in self.channels.values() if c.rec is not None]
+        for ch in running:
+            previous, ch.rec = ch.rec, None
+            try:
+                await previous.stop(True)
+            except Exception:
+                log.exception("Stopping previous recognizer failed")
+        self.settings = new
+        self.broadcast({"type": "settings", "settings": self.public_settings()})
+        try:
+            for ch in running:
+                ch.rec = await self._start_new(ch, "Switching model…")
+                await self._drain_pending(ch)
+        except Exception:
+            for ch in running:  # go back to the model that worked
+                rec, ch.rec = ch.rec, None
+                if rec is not None:
+                    await rec.stop(False)
+            self.settings = old
+            self.broadcast({"type": "settings", "settings": self.public_settings()})
+            for ch in running:
+                ch.rec = await self._start_new(ch, "Switch failed, going back to the previous model…")
+                await self._drain_pending(ch)
+            raise
+
+    @property
+    def uses_model(self) -> bool:
+        return any(c.rec is not None for c in self.channels.values()) or self.status["state"] == "loading"
 
     async def _drain_pending(self, ch: Channel) -> None:
         while ch.rec is not None and ch.pending:
@@ -324,13 +359,27 @@ class CaptionSession:
         gen = ch.generation
         emit = lambda ev: self._on_event(ev, ch, gen)  # noqa: E731
         key, lang = s.local_model, s.language_hint
-        self.mgr.check_engine(s)
+        self.mgr.check_engine(s, self)
         await self.mgr.models.ensure(key)
 
-        async def transcribe(audio: np.ndarray) -> str:
-            return await self.mgr.models.transcribe(key, audio, lang)
+        async def transcribe(audio: np.ndarray, final: bool = True, context: str | None = None) -> str:
+            return await self.mgr.models.transcribe(key, audio, lang, final=final, context=context)
 
-        return ChunkedRecognizer(emit, transcribe)
+        from app.core.config import get_settings
+
+        cfg = get_settings()
+        from app.stt.models import preset_of
+
+        p = preset_of(key)  # test variants: the same model with other sentence timing
+        return ChunkedRecognizer(
+            emit, transcribe, partial_interval=cfg.stt_partial_interval, partial_min_s=cfg.stt_partial_min_s,
+            max_utterance_s=p.get("max_utterance_s", cfg.stt_max_utterance_s), latency_log=cfg.stt_latency_log,
+            segmenter_opts={"threshold": cfg.stt_vad_threshold, "neg_threshold": cfg.stt_vad_neg_threshold,
+                            "start_ms": cfg.stt_start_ms, "end_ms": p.get("end_ms", cfg.stt_end_silence_ms)},
+            endpoint_mode=p.get("endpoint_mode", cfg.stt_endpoint_mode),
+            smart_max_ms=p.get("smart_max_ms", cfg.stt_smart_max_ms),
+            join_pieces=cfg.stt_join_pieces, join_pause_s=cfg.stt_join_pause_s, join_max_s=cfg.stt_join_max_s,
+        )
 
     # ------------------------------------------------------------------ recogniser events
     def _caption_id(self, ch: Channel, gen: int, local: int) -> int:
@@ -377,6 +426,15 @@ class CaptionSession:
                   "committed": ev["committed"], "tentative": ev["tentative"]}
             self.live[speaker] = lv
             self.broadcast(lv)
+            return
+        if t == "revise":  # join mode: an earlier line was re-read together with what followed it
+            for u in reversed(self.history):
+                if u.id == gid:
+                    u.text = u.raw = ev["text"]
+                    u.end = max(u.end, time.monotonic() - self.t0)
+                    u.polished = False
+                    self.broadcast({"type": "revise", "utterance": gid, "text": u.text})
+                    break
             return
         if t == "final":
             if self.live.get(speaker, {}).get("utterance") == gid:
@@ -459,15 +517,26 @@ class SessionManager:
         lang = c.stt_default_language if c.stt_default_language == "auto" or len(c.stt_default_language) == 2 else "auto"
         return SessionSettings(local_model=model, language=lang)
 
-    def check_engine(self, s: SessionSettings) -> None:
+    def check_engine(self, s: SessionSettings, session: CaptionSession | None = None) -> None:
         ok, reason = self.models.dependency(s.local_model)
         if not ok:
             raise EngineUnavailable(reason)
+        if not self.cfg.stt_one_model:
+            return
+        for other in self.sessions.values():  # one model in memory: never pull it away from a running test
+            if other is not session and other.uses_model:
+                theirs = base_key(other.settings.local_model)
+                if theirs != base_key(s.local_model):
+                    raise EngineUnavailable(f"Someone is testing {LOCAL_MODELS[theirs]['label']} right now. Choose an "
+                                            "entry of the same model, or wait until they stop.")
 
     def engines(self) -> dict:
         c = self.cfg
         return {
-            "models": [self.models.status(k) for k in LOCAL_MODELS],
+            # test models (worker) are only listed once the test copy has them set up (STT_WORKER_SCRIPT)
+            "models": [self.models.status(k) for k in LOCAL_MODELS
+                       if ("worker" not in LOCAL_MODELS[base_key(k)] or c.stt_worker_script)
+                       and ("base" not in LOCAL_MODELS[k] or c.stt_worker_script)],
             "privacy": "Audio never leaves this computer.",
             "polish": {"available": self.polisher is not None, "model": c.claude_model,
                        "reason": "" if self.polisher else "ANTHROPIC_API_KEY is missing",
