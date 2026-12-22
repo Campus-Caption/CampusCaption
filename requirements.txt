@@ -7,7 +7,7 @@ httpx>=0.27
 numpy>=1.26
 onnxruntime>=1.18      # Silero voice activity detection (model bundled in app/stt/assets)
 segno>=1.6             # QR code for students to join (pure Python)
-pypdf>=5.0              # reads technical terms from PDF slides (pure Python)
+pypdf>=7.4             # reads technical terms from PDF slides (pure Python)
 
 # Speech models (all run locally)
 sherpa-onnx>=1.13.4    # Parakeet v3 (default) and Nemotron 3.5 ASR Streaming, fast on CPU

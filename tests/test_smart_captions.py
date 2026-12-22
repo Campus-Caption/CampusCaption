@@ -14,6 +14,7 @@ from app.stt.audio_level import AudioLevel
 from app.stt.engines.worker import WorkerEngine
 from app.stt.recognizers import ChunkedRecognizer, sounds_complete
 from app.stt.scheduler import InferenceScheduler, Job
+from app.stt import terms as terms_module
 from app.stt.terms import TermFixer, UnreadableSlides, pick_terms, slide_terms
 from app.stt.types import FRAME, SessionSettings
 from tests.fakes import silence, speech
@@ -212,6 +213,14 @@ def test_terms_from_slides():
     for bad in (b"hello", b"PK\x03\x04broken", b"%PDF-broken", pptx("<a:t>so ist es</a:t>")):
         with pytest.raises(UnreadableSlides):
             slide_terms(bad)
+
+
+def test_slides_that_unpack_to_gigabytes_are_refused(monkeypatch):
+    monkeypatch.setattr(terms_module, "MAX_UNPACKED", 1000)
+    slide = "<a:t>PyTorch</a:t>" + " " * 500
+    assert slide_terms(pptx(slide)) == ["PyTorch"]
+    with pytest.raises(UnreadableSlides):
+        slide_terms(pptx(slide, slide))  # each slide is small enough, together they are not
 
 
 @pytest.mark.parametrize("heard,shown", [

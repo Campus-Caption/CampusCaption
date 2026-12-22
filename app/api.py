@@ -27,6 +27,7 @@ MAX_SNAPSHOT_WORDS = 1000
 SECRET_HEADER = "X-Lecturer-Secret"
 KEY_HEADER = "X-Session-Key"
 AUTH_TIMEOUT_S = 5.0
+_reading_slides = asyncio.Semaphore(1)
 
 
 # --------------------------------------------------------------------------- request / response bodies
@@ -216,7 +217,8 @@ async def read_slides(request: Request):
         if len(data) > MAX_SLIDES_BYTES:
             raise _http(413, "too_large", "This file is too large (60 MB at most).")
     try:
-        return {"terms": await asyncio.to_thread(slide_terms, bytes(data))}
+        async with _reading_slides:  # one file at a time, so uploads cannot slow down running captions
+            return {"terms": await asyncio.to_thread(slide_terms, bytes(data))}
     except UnreadableSlides as exc:
         raise _http(422, "unreadable_slides", str(exc))
 

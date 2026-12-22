@@ -16,7 +16,8 @@ from collections import Counter
 MAX_TERMS = 60
 MAX_TERM_CHARS = 40
 MAX_PAGES = 400
-MAX_SLIDE_XML = 5_000_000   # bytes per slide, unpacked
+MAX_UNPACKED = 30_000_000   # bytes of all slides together, unpacked: a tiny zip can hold gigabytes
+MAX_PDF_TEXT = 2_000_000    # characters
 _TOKEN = re.compile(r"[^\W_]+(?:[-.+#][^\W_]+)*[+#]*", re.UNICODE)
 _LETTERS = re.compile(r"[\W_]+", re.UNICODE)
 
@@ -29,10 +30,14 @@ class UnreadableSlides(Exception):
 def _pptx_pages(data: bytes) -> list[str]:
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         slides = [i for i in z.infolist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", i.filename)]
-        pages = []
+        pages, left = [], MAX_UNPACKED
         for info in slides[:MAX_PAGES]:
             with z.open(info) as fh:
-                xml = fh.read(MAX_SLIDE_XML).decode("utf-8", "replace")
+                raw = fh.read(left + 1)
+            left -= len(raw)
+            if left < 0:
+                raise UnreadableSlides("These slides hold too much text.")
+            xml = raw.decode("utf-8", "replace")
             paragraphs = re.split(r"</a:p>", xml)  # one word can be split over several runs, so join runs directly
             pages.append("\n".join(html.unescape("".join(re.findall(r"<a:t>([^<]*)</a:t>", p))) for p in paragraphs))
         return pages
@@ -43,7 +48,13 @@ def _pdf_pages(data: bytes) -> list[str]:
         from pypdf import PdfReader
     except ImportError:
         raise UnreadableSlides("PDF support is not installed on this server (pip install pypdf). Use a .pptx file.")
-    return [p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages[:MAX_PAGES]]
+    pages, left = [], MAX_PDF_TEXT
+    for page in PdfReader(io.BytesIO(data)).pages[:MAX_PAGES]:
+        pages.append((page.extract_text() or "")[:left])
+        left -= len(pages[-1])
+        if left <= 0:
+            break
+    return pages
 
 
 def slide_terms(data: bytes) -> list[str]:
