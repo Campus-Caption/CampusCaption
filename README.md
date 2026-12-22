@@ -17,10 +17,10 @@ and never sent anywhere. Students don't need an app or an account: they scan a Q
 
 ## What it looks like
 
-**In the lecture hall.** The captions float over your slides while you speak, so everyone can read along without
-looking away from them.
+**In the lecture hall.** The captions float over whatever you are showing (slides, any program or a web page), so
+everyone can read along without looking away from it.
 
-<img src="docs/images/overlay.png" alt="Live captions floating over a lecture slide" width="100%">
+<img src="docs/images/overlay.png?v=2" alt="Live captions floating over slides, a program window and a web browser" width="100%">
 
 **The lecturer's console.** Pick a microphone and a speech model, press *Start captions*, and the captions appear
 live. The sentence being spoken is shown in lighter grey until the model is sure.
