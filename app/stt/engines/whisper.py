@@ -60,6 +60,9 @@ class WhisperEngine:
 
         _prepare_cuda_libs()
         name = MODEL_NAMES[key]
+        from app.core.config import get_settings as _gs
+        if _gs().stt_whisper_model and key == "whisper-turbo":
+            name = _gs().stt_whisper_model  # sarv-test: try other Whisper models under the same entry
         want = device
         global _GPU_BROKEN
         if device == "auto":
@@ -85,10 +88,11 @@ class WhisperEngine:
 
     @staticmethod
     def _load(WhisperModel, name, device, threads, download_root):
+        from app.core.config import get_settings as _gs
         return WhisperModel(
             name,
             device=device,
-            compute_type="float16" if device == "cuda" else "int8",
+            compute_type=(_gs().stt_compute_type or "float16") if device == "cuda" else "int8",
             cpu_threads=threads,
             download_root=download_root,
         )
@@ -118,16 +122,35 @@ class WhisperEngine:
         if "error" in result:
             raise result["error"]
 
-    def transcribe(self, audio: np.ndarray, language: str | None) -> str:
+    def transcribe(self, audio: np.ndarray, language: str | None, final: bool = True,
+                   context: str | None = None) -> str:
+        from app.core.config import get_settings
+        from app.stt import tuning
+
+        cfg = get_settings()
         if len(audio) < MIN_SAMPLES:
             audio = np.pad(audio, (0, MIN_SAMPLES - len(audio)))
+        terms = tuning.terms_text()
+        prompt = context if (cfg.stt_context_previous and context) else None
+        hotwords = None
+        if terms:
+            if cfg.stt_terms_as == "prompt":
+                prompt = f"{terms} {prompt}" if prompt else terms
+            else:
+                hotwords = terms
+        silence = cfg.stt_hallucination_silence if final and cfg.stt_hallucination_silence > 0 else None
         segments, _ = self._model.transcribe(
             audio.astype(np.float32, copy=False),
             language=language,
-            beam_size=1,
-            temperature=0.0,
+            beam_size=max(1, cfg.stt_beam_size if final else cfg.stt_preview_beam_size,
+                          cfg.stt_terms_min_beam if (final and terms) else 1),
+            temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0) if cfg.stt_temperature_fallback else 0.0,
             condition_on_previous_text=False,
-            without_timestamps=True,
+            without_timestamps=silence is None,
+            word_timestamps=silence is not None,  # faster-whisper needs word timings to skip silences
+            hallucination_silence_threshold=silence,
+            initial_prompt=prompt,
+            hotwords=hotwords,
             vad_filter=False,  # we already cut on speech
         )
-        return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+        return " ".join(s.text.strip() for s in segments if s.no_speech_prob < cfg.stt_no_speech_max).strip()
