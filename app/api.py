@@ -189,14 +189,6 @@ async def end_session(s: CaptionSession = Depends(owned_session), manager: Sessi
     return {"ok": True}
 
 
-@router.get("/captions/session/{session_id}/transcript")
-def transcript(s: CaptionSession = Depends(owned_session)):
-    """Plain text, one sentence per line; with two microphones each line starts with the speaker."""
-    lines = [f"{u['label']}: {u['text']}" if u["label"] else u["text"] for u in s.transcript()]
-    return PlainTextResponse("".join(line + "\n" for line in lines), media_type="text/plain; charset=utf-8",
-                             headers={"Content-Disposition": 'attachment; filename="captions.txt"'})
-
-
 # --------------------------------------------------------------------------- desktop overlay
 @router.post("/captions/session/{session_id}/desktop-overlay", dependencies=[Depends(require_local_client)])
 async def open_desktop_overlay(s: CaptionSession = Depends(owned_session),

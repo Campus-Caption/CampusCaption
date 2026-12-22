@@ -486,8 +486,8 @@ function consolePage() {
     await openIngest(n);
   }
 
-  // Resolves once the server has captioned what was still in flight ("stopped"), so a transcript fetched
-  // afterwards includes the last sentence.
+  // Resolves once the server has captioned what was still in flight ("stopped"), so the last sentence still
+  // reaches the screens before the session ends.
   function stopMic(n) {
     const m = S.mics[n];
     clearInterval(m.pingTimer);
@@ -567,29 +567,12 @@ function consolePage() {
   // ------------------------------------------------------------------ wiring
   async function endSession() {
     if (!S.sessionId) return;
-    if (!confirm("End this session? Captions will stop for everyone and the transcript will download.")) return;
+    if (!confirm("End this session? Captions will stop for everyone and the text will be deleted.")) return;
     const sid = S.sessionId;
     await stop();
-    try {
-      // the session (and its transcript) is deleted on the server below, so download the transcript first
-      const t = await api(`/api/captions/session/${sid}/transcript`);
-      if (t.ok) saveBlob(await t.blob(), "captions.txt");
-    } catch { /* ending the session matters more than the download */ }
     await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
     forgetSession();
     renderer.reset();
-  }
-
-  function saveBlob(blob, name) {
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  }
-
-  async function exportTranscript() {
-    const res = await api(`/api/captions/session/${S.sessionId}/transcript`);
-    if (!res.ok) { notice(await errorMessage(res), "error"); return; }
-    saveBlob(await res.blob(), "captions.txt");
   }
 
   async function copy(text, btn) {
@@ -639,7 +622,6 @@ function consolePage() {
     }
     $("share-students").onclick = openShare;
     $("share-copy").onclick = (e) => copy(S.joinUrl, e.target);
-    $("export").onclick = exportTranscript;
     $("end").onclick = endSession;
     window.addEventListener("beforeunload", (e) => { if (S.wantOn && !S.openingLink) { e.preventDefault(); e.returnValue = ""; } });
   }

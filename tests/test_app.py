@@ -94,7 +94,7 @@ def test_session_settings_switch_and_validation(client):
 
 
 @pytest.mark.skipif(not WAV.exists(), reason="tests/data/speech_en.wav missing")
-def test_microphone_audio_becomes_captions_and_transcript(client):
+def test_microphone_audio_becomes_captions(client):
     sid = new_session(client)["session_id"]
     with wave.open(str(WAV)) as w:
         pcm = b"\x00\x00" * 8000 + w.readframes(w.getnframes()) + b"\x00\x00" * 24000
@@ -105,8 +105,14 @@ def test_microphone_audio_becomes_captions_and_transcript(client):
         while ev.get("type") != "final":
             ev = lis.receive_json()
     assert ev["text"]
-    r = client.get(f"/api/captions/session/{sid}/transcript")
-    assert r.headers["content-type"].startswith("text/plain") and ev["text"] in r.text
+
+
+def test_captions_cannot_be_downloaded(client):
+    sid = new_session(client)["session_id"]
+    s = session_obj(client, sid)
+    s._on_event(final("Hello there."), s.channels[1], 1)
+    assert client.get(f"/api/captions/session/{sid}/transcript").status_code == 404
+    assert "download" not in client.get("/").text.lower()
 
 
 def test_clear_removes_text_including_the_sentence_being_spoken(client):
@@ -135,8 +141,7 @@ def test_control_endpoints_need_the_password_but_viewing_does_not(client, protec
     data = new_session(client, ok)
     sid = data["session_id"]
     calls = [("patch", f"/api/captions/session/{sid}/settings", {"json": {"language": "en"}}),
-             ("post", f"/api/captions/session/{sid}/clear", {}),
-             ("get", f"/api/captions/session/{sid}/transcript", {})]
+             ("post", f"/api/captions/session/{sid}/clear", {})]
     for method, url, kw in calls:
         assert getattr(client, method)(url, **kw).status_code == 401, url
         assert getattr(client, method)(url, headers=ok, **kw).status_code == 200, url
@@ -219,8 +224,8 @@ def test_two_mics_are_captioned_separately_with_speaker_labels(client, monkeypat
     s._on_event(final("Today we talk about backpropagation.", 10), s.channels[1], 1)
     s._on_event(final("today we talk about back propagation", 10), s.channels[2], 1)  # mic 2 overheard mic 1
     s._on_event(final("Why is the gradient negative?", 11), s.channels[2], 1)
-    text = client.get(f"/api/captions/session/{sid}/transcript").text.splitlines()
-    assert text[-2:] == ["Lecturer: Today we talk about backpropagation.", "Audience: Why is the gradient negative?"]
+    assert [(u.speaker, u.text) for u in s.history][-2:] == [(1, "Today we talk about backpropagation."),
+                                                           (2, "Why is the gradient negative?")]
 
 
 # ------------------------------------------------------------------ privacy: audio only in RAM

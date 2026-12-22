@@ -17,10 +17,10 @@ and never sent anywhere. Students don't need an app or an account: they scan a Q
 
 ## What it looks like
 
-**The lecturer's console.** Pick a microphone and a speech model, press *Start captions*, and the transcript appears
+**The lecturer's console.** Pick a microphone and a speech model, press *Start captions*, and the captions appear
 live. Finished sentences settle; the sentence being spoken is shown in lighter grey until the model is sure.
 
-<img src="docs/images/console.png" alt="Lecturer console with a live transcript" width="100%">
+<img src="docs/images/console.png" alt="Lecturer console with live captions" width="100%">
 
 **On the students' phones.** Large, readable text that follows the lecture. Students choose their own text size and
 colours (dark, light or high contrast), can scroll back to re-read, and jump back to live with one tap.
@@ -42,7 +42,7 @@ students are in.
   in any app (PowerPoint, PDF, browser). Drag to move, hover for size and colour.
 - **Two microphones:** one for the lecturer, one for audience questions. Each line is labelled, e.g.
   *[Lecturer]* / *[Audience]*, and a question picked up by both mics is only shown once.
-- **Transcript download:** a plain `.txt` of the whole session when the lecture is over.
+- **No transcripts:** the text is for reading along live. It can't be downloaded and is deleted when the session ends.
 - **Optional password:** so only the lecturer can start, clear or end the captions. Students never need it.
 
 ---
@@ -56,7 +56,7 @@ students are in.
    The first start takes a few minutes: it sets up Python packages and downloads the default speech model (~465 MB).
    After that it starts in seconds.
 3. Open **http://127.0.0.1:8080/** in Chrome or Edge.
-4. Press **Start captions** and allow the microphone. Say something: the text appears in the live transcript.
+4. Press **Start captions** and allow the microphone. Say something: the text appears under *Live captions*.
 
 That's it. To let students follow along, click **Share with students** and show the QR code.
 
@@ -135,7 +135,7 @@ CC_BENCH_WAV=lecture.wav CC_BENCH_TEXT="what is said in the recording" CC_BENCH_
 
 - **Phones can't open the link.** Phones and the lecturer's computer must be on the same Wi-Fi, and some campus
   networks block devices from seeing each other. A phone hotspot or the lecture-hall network usually works.
-- **Captions lag behind.** The console shows the delay under the transcript. If it says the model is too slow,
+- **Captions lag behind.** The console shows the delay under the captions. If it says the model is too slow,
   switch to Parakeet or Nemotron, or use a computer with an NVIDIA GPU.
 - **Wrong words for technical terms.** Speak a little slower at the start of a term, and choose the right language
   instead of *Detect automatically*.
@@ -155,7 +155,8 @@ CC_BENCH_WAV=lecture.wav CC_BENCH_TEXT="what is said in the recording" CC_BENCH_
 
 Audio lives only in memory while it is being turned into text and is never saved. An automated test
 (`tests/test_app.py`) streams audio through the whole pipeline and fails if a single file is written or any audio
-ends up in the logs. When a session ends, its captions are deleted from the server.
+ends up in the logs. The captions are never saved to a file and
+there is no transcript download. When a session ends, its captions are deleted from the server.
 
 ---
 

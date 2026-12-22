@@ -15,7 +15,7 @@
     </div>
     <div class="caption-actions" role="group" aria-label="Display and share captions">
       <!-- Native transparent desktop bar (tkinter, app/desktop_overlay.py): opened by the server when it runs on this
-           computer, otherwise downloaded as a small script that runs here -->
+           computer, otherwise run on this computer straight from the server -->
       <button id="desktop-overlay" type="button" aria-pressed="false" hidden>Desktop overlay</button>
       <!-- Students' phones: room code + QR; the first click creates the session if there is none yet -->
       <button id="share-students" type="button" class="students" aria-haspopup="dialog">Share with students</button>
@@ -48,7 +48,7 @@
   <main id="app" hidden>
     <section class="monitor" aria-labelledby="monitor-h">
       <header class="monitor-head">
-        <h2 id="monitor-h">Live transcript</h2>
+        <h2 id="monitor-h">Live captions</h2>
         <p class="onair" id="state-chip" aria-live="polite">
           <span class="lamp" aria-hidden="true"></span>
           <span id="state-text">Off</span>
@@ -126,7 +126,6 @@
         <h2 id="out-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#report"/></svg> End of lecture</h2>
         <div id="share" hidden>
           <div class="actions">
-            <button id="export" type="button">Download transcript (.txt)</button>
             <button id="end" type="button">End session</button>
           </div>
         </div>

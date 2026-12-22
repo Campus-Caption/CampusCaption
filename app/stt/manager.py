@@ -383,10 +383,6 @@ class CaptionSession:
         self.live.clear()
         self.broadcast({"type": "clear"})
 
-    def transcript(self) -> list[dict]:
-        labels = self.settings.speakers if self.multi_mic else None
-        return [{**u.public(), "label": labels[u.speaker - 1] if labels else ""} for u in self.history]
-
     def stats(self, mic: int = 1) -> dict:
         ch = self.channels[mic]
         return {"mic": mic, "dropped_seconds": round(ch.dropped_samples / SAMPLE_RATE, 1),
