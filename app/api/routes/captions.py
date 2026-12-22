@@ -86,9 +86,10 @@ async def warm_model(model: str, manager: SessionManager = Depends(get_manager))
     """Start loading (and, the first time, downloading) a local model so the first caption is instant."""
     if model not in LOCAL_MODELS:
         raise _http(404, "unknown_model", "Unknown model.")
-    ok, reason = manager.models.dependency(model)
-    if not ok:
-        raise _http(409, "unavailable", reason)
+    try:
+        manager.check_engine(manager.default_settings().model_copy(update={"local_model": model}))
+    except EngineUnavailable as exc:
+        raise _http(409, "unavailable", str(exc))
     manager.models.warm(model)
     return manager.models.status(model)
 
