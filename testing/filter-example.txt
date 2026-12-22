@@ -1,0 +1,5 @@
+# Phrases to drop when they are the WHOLE caption (not when they appear inside a longer sentence).
+# Add what you see Whisper invent during silence. One per line; case and final punctuation are ignored.
+Ich will nicht mehr. Tschüss
+Untertitel im Auftrag des ZDF
+Untertitel der Amara.org-Community

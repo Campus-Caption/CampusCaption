@@ -1,0 +1,15 @@
+# Course terms, one per line, spelled exactly as they should appear. Lines starting with # are ignored.
+# Keep it short (about 40-60 terms): Whisper's prompt holds about 224 tokens.
+Verlustfunktion
+PyTorch
+Jupyter Notebooks
+Gradient Descent
+Batch Size
+Learning Rate
+Overfitting
+scikit-learn
+TensorFlow
+Softmax-Funktion
+Wahrscheinlichkeitsverteilung
+Datenschutz-Grundverordnung
+Studierendenservice
