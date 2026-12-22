@@ -3,6 +3,7 @@ import socket
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ANY_ADDRESS = ("0.0.0.0", "::")
@@ -42,11 +43,15 @@ class Settings(BaseSettings):
     # Address students open (join link and QR code). Empty = detected automatically.
     public_url: str = ""
 
-    stt_local_model: str = "parakeet"          # nemotron | parakeet | whisper-turbo | whisper-small | voxtral
+    stt_local_model: str = "parakeet"          # nemotron | parakeet | whisper-turbo | whisper-small | voxtral | cohere
     stt_default_language: str = "de"           # auto | de | en | ...
     stt_model_dir: str = "./data/models"       # downloaded model files live here
-    stt_device: str = "auto"                   # Whisper / Voxtral: auto | cpu | cuda
+    stt_device: str = "auto"                   # Whisper / Voxtral / Cohere: auto | cpu | cuda
     stt_preload: bool = True                   # load the default model at startup
+    # Silence that ends a sentence which does not sound complete. Longer = fewer sentences torn apart when the
+    # speaker pauses to think, but these captions are finished later.
+    stt_end_silence_ms: int = Field(640, ge=200, le=5000)
+    stt_max_sentence_s: float = Field(12.0, ge=5, le=25)  # longer sentences are cut at their latest pause
     # Lecturers who can stream audio at the same time (all share one GPU). Measured on an RTX 3070 with Whisper
     # turbo: 10 lecturers speaking at once still get captions within about 2-3 s. 0 = no limit.
     stt_max_sessions: int = 10
