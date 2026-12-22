@@ -35,6 +35,7 @@ class EnergyVad:
 def new_session(client, headers=None) -> dict:
     r = client.post("/api/captions/session", headers=headers or {})
     assert r.status_code == 200, r.text
+    client.headers["X-Session-Key"] = r.json()["key"]  # like the console: every later request is the owner's
     return r.json()
 
 
@@ -49,6 +50,7 @@ def final(text, utt=1):
 def stream(client, sid, pcm: bytes, mic=1):
     """Send audio on one microphone socket and wait until the server has captioned all of it."""
     with client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic={mic}") as ws:
+        ws.send_json({"type": "auth", "key": session_obj(client, sid).key})
         assert ws.receive_json()["type"] == "ready"
         ws.send_json({"type": "start"})
         assert ws.receive_json()["type"] == "started"
@@ -156,14 +158,15 @@ def test_control_endpoints_need_the_password_but_viewing_does_not(client, protec
 
 
 def test_microphone_stream_needs_the_password(client, protected):
-    sid = new_session(client, {"X-Lecturer-Secret": SECRET})["session_id"]
+    data = new_session(client, {"X-Lecturer-Secret": SECRET})
+    sid, key = data["session_id"], data["key"]
     with client.websocket_connect(f"/api/captions/ws/ingest/{sid}") as ws:
-        ws.send_json({"type": "auth", "secret": "wrong"})
+        ws.send_json({"type": "auth", "secret": "wrong", "key": key})
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_json()
         assert exc.value.code == 4401
     with client.websocket_connect(f"/api/captions/ws/ingest/{sid}") as ws:
-        ws.send_json({"type": "auth", "secret": SECRET})
+        ws.send_json({"type": "auth", "secret": SECRET, "key": key})
         assert ws.receive_json()["type"] == "ready"
 
 
@@ -212,11 +215,13 @@ def test_two_mics_are_captioned_separately_with_speaker_labels(client, monkeypat
     sid = new_session(client)["session_id"]
     s = session_obj(client, sid)
     with client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=2") as m2:
+        m2.send_json({"type": "auth", "key": s.key})
         assert m2.receive_json()["type"] == "ready"
         m2.send_json({"type": "start"})
         assert m2.receive_json()["type"] == "started"
         stream(client, sid, pcm16(np.concatenate([silence(0.3), speech(2.0), silence(1.5)])), mic=1)
         with client.websocket_connect(f"/api/captions/ws/ingest/{sid}?mic=3") as m3:
+            m3.send_json({"type": "auth", "key": s.key})
             with pytest.raises(WebSocketDisconnect):
                 m3.receive_json()  # only two microphone slots
     assert s.multi_mic and s.history[-1].speaker == 1

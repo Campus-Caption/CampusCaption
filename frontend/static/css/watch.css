@@ -1,4 +1,15 @@
 /* Students' phone view. Theme and text size are the reader's choice (data-theme / data-size on <body>). */
+/* Served from here, so opening the captions never contacts another server (licence: static/fonts/OFL.txt). */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap;
+  src: url("/static/fonts/atkinson-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-display: swap;
+  src: url("/static/fonts/atkinson-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 /* caption lines (shared with console.css) */
 .cap-box { overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 .cap-scroll { overflow-y: auto; scrollbar-width: none; text-align: left; }
@@ -99,8 +110,8 @@ body[data-theme="contrast"] .brand-logo g { fill: currentColor; }
 .watch[hidden] { display: none; }
 .feed {
   flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
-  padding: 16px 16px max(72px, env(safe-area-inset-bottom)); font-size: var(--fs); font-weight: 500;
-  /* Show the scrollbar on phones and keep jumps instant (see watch.js). */
+  padding: 16px 16px 72px; font-size: var(--fs); font-weight: 500;
+  /* Show the scrollbar on phones and keep jumps instant. */
   scroll-behavior: auto; scrollbar-width: thin; overscroll-behavior: contain;
 }
 .feed::-webkit-scrollbar { display: block; width: 6px; }
@@ -114,12 +125,23 @@ body[data-theme="contrast"] .brand-logo g { fill: currentColor; }
 .watch.has-text .empty { display: none; }
 
 .jump {
-  position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
-  min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px;
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; white-space: nowrap;
   background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 16px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, .45);
 }
 .jump[hidden] { display: none; }
+
+.foot {
+  flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 16px max(6px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule); font-size: 15px; color: var(--muted);
+}
+.foot[hidden] { display: none; }
+.foot button {
+  flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--muted); border-radius: 8px;
+  background: transparent; color: var(--fg); font-weight: 700; font-size: 16px;
+}
+.foot button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* ---------------------------------------------------------------- join screen */
 .join { flex: 1; width: 100%; max-width: 440px; margin: 0 auto; padding: 32px 16px; overflow-y: auto; }

@@ -34,7 +34,7 @@ const CaptionFeed = (() => {
     };
     const stopPoll = () => { clearInterval(pollTimer); pollTimer = null; };
     open();
-    return { close() { closed = true; stopPoll(); ws && ws.close(); } };
+    return { send(text) { if (ws.readyState !== WebSocket.OPEN) return false; ws.send(text); return true; }, close() { closed = true; stopPoll(); ws && ws.close(); } };
   }
 
   class Renderer {
@@ -52,6 +52,8 @@ const CaptionFeed = (() => {
     }
     setSpeakers(settings) {
       if (!settings) return;
+      // lets screen readers pronounce the captions in the right language
+      if (settings.language && settings.language !== "auto") this.el.lang = settings.language; else this.el.removeAttribute("lang");
       if (Array.isArray(settings.speakers)) this.labels = settings.speakers;
       this.multi = !!settings.multi_mic;
       for (const s of this.sentences.values()) this._paint(s);
@@ -166,10 +168,17 @@ function consolePage() {
   const S = {
     info: null, sessionId: null, feed: null, desktopOpen: false,
     running: false, wantOn: false, state: "idle", patchTimer: null,
-    // one entry per microphone: stream, audio graph, ingest socket
+    // one entry per sound source: stream, audio graph, ingest socket
     mics: { 1: { n: 1, retry: 0, stats: null }, 2: { n: 2, retry: 0, stats: null } },
   };
   const MIC_DEFAULT_LABELS = ["Lecturer", "Audience"];
+  const COMPUTER = "computer-sound"; // sound source: what this computer plays (video, Zoom), no microphone
+  const MIC_PROBLEMS = {
+    silent: "No sound. Is the microphone muted?",
+    quiet: "Very quiet. Move the microphone closer.",
+    clipping: "Distorted. Turn the microphone down or move it away a little.",
+    noisy: "Noisy room. Move the microphone closer to the speaker.",
+  };
   const renderer = new CaptionFeed.Renderer($("caps"));
   new ResizeObserver(() => renderer.scroll()).observe($("caps"));
 
@@ -178,6 +187,7 @@ function consolePage() {
       local_model: $("local-model").value,
       language: $("language").value,
       speakers: [1, 2].map((n) => $(`label-${n}`).value.trim() || MIC_DEFAULT_LABELS[n - 1]),
+      terms: $("terms").value.split(/[,;\n]/).map((t) => t.trim()).filter(Boolean),
     };
   }
 
@@ -187,7 +197,7 @@ function consolePage() {
     get() { try { return sessionStorage.getItem("cc-secret") || ""; } catch { return ""; } },
     set(v) { try { v ? sessionStorage.setItem("cc-secret", v) : sessionStorage.removeItem("cc-secret"); } catch {} },
     ask(again) {
-      const v = prompt(again ? "Wrong lecturer password. Try again:" : "Lecturer password (LECTURER_SECRET on the server):");
+      const v = prompt(again ? "Wrong password. Try again:" : "Lecturer password:");
       if (v === null) return false;
       secret.set(v.trim());
       return true;
@@ -200,6 +210,7 @@ function consolePage() {
       const headers = { ...(opts.headers || {}) };
       const s = secret.get();
       if (s) headers["X-Lecturer-Secret"] = s;
+      if (S.key) headers["X-Session-Key"] = S.key;
       const res = await fetch(url, { ...opts, headers });
       if (res.status !== 401 || attempt >= 3 || !secret.ask(attempt > 0 || !!s)) return res;
     }
@@ -228,8 +239,9 @@ function consolePage() {
     }
     const wanted = saved.local_model || d.local_model;
     sel.value = models.some((m) => m.id === wanted && m.available) ? wanted : (models.find((m) => m.available)?.id || "");
-    $("model-hint").textContent = sel.value ? info.privacy : "No local model installed: pip install -r requirements.txt";
+    $("model-hint").textContent = sel.value ? info.privacy : "No speech model installed. Run: pip install -r requirements.txt";
     $("language").value = saved.language || d.language;
+    showTerms(saved.terms || []);
     const labels = saved.speakers || d.speakers || MIC_DEFAULT_LABELS;
     [1, 2].forEach((n) => ($(`label-${n}`).value = labels[n - 1] || MIC_DEFAULT_LABELS[n - 1]));
     setSecondMic(!!saved.mic2On, false);
@@ -247,6 +259,29 @@ function consolePage() {
       if (!res.ok) notice(await errorMessage(res), "error");
       else notice("");
     }, 350);
+  }
+
+  function showTerms(terms) {
+    $("terms").value = terms.join(", ");
+    $("terms-field").hidden = !terms.length;
+  }
+
+  // Slides -> technical terms. The file goes to this CampusCaption server only, which forgets it right away.
+  async function readSlides(file) {
+    if (!file) return;
+    const hint = $("terms-hint");
+    hint.textContent = `Reading ${file.name}…`;
+    $("slides-pick").disabled = true;
+    try {
+      const res = await api("/api/captions/terms", { method: "POST", body: file });
+      if (!res.ok) { hint.textContent = await errorMessage(res); return; }
+      const found = (await res.json()).terms;
+      const all = [...new Set([...settings().terms, ...found])].slice(0, 60);
+      showTerms(all);
+      hint.textContent = `${found.length} terms found. Delete any you don't need.`;
+      onSettingsChange();
+    } catch { hint.textContent = "Could not send the file to the server."; }
+    finally { $("slides-pick").disabled = false; $("slides").value = ""; }
   }
 
   async function errorMessage(res) {
@@ -289,14 +324,13 @@ function consolePage() {
 
   // The server can't open a window on this computer (it runs on another machine). The campuscaption:// link, set up
   // once with setup-overlay-link.ps1, starts this computer's Python, which runs the caption bar straight from the
-  // server. Nothing is downloaded or saved; the bar follows whichever session is running.
+  // server. Nothing is downloaded or saved; the bar shows this session and closes when it ends.
   async function openRemoteOverlay() {
     if (!(await ensureSession())) return;
     S.openingLink = true; // this link never leaves the page, so don't ask "Leave site?" while captions run
-    location.href = "campuscaption://open";
+    location.href = `campuscaption://open?session=${S.sessionId}`;
     setTimeout(() => { S.openingLink = false; }, 1000);
-    notice("Opening the caption bar… Nothing appears? This computer needs Python and one run of "
-      + "setup-overlay-link.ps1 (see README). Captions in this console work without it.", "info");
+    notice("Opening the caption bar. If nothing appears, run setup-overlay-link.ps1 once on this computer.");
     setTimeout(() => notice(""), 8000);
   }
 
@@ -314,11 +348,13 @@ function consolePage() {
     });
     if (!res.ok) { notice(await errorMessage(res), "error"); return false; }
     const created = await res.json();
-    S.sessionId = created.session_id;
+    S.sessionId = created.session_id; S.key = created.key;
     S.code = created.code; S.joinUrl = created.join_url;
     showStudentsButton();
-    $("share").hidden = false;
+    $("end").hidden = $("say").hidden = false;
     S.feed = CaptionFeed.connect(S.sessionId, { onEvent: onFeed });
+    clearInterval(S.audienceTimer);
+    S.audienceTimer = setInterval(showAudience, 4000);
     return true;
   }
 
@@ -335,12 +371,23 @@ function consolePage() {
     $("share-dialog").showModal();
   }
 
+  // How many students pressed "Can't follow". Asked separately from the microphone, so it also works without one.
+  async function showAudience() {
+    const r = await fetch(`/api/captions/session/${S.sessionId}/audience`, { headers: { "X-Lecturer-Secret": secret.get(), "X-Session-Key": S.key } }).catch(() => null);
+    if (!r?.ok || !S.sessionId) return;
+    const { students, cant_follow: n } = await r.json();
+    $("audience").hidden = !n;
+    const text = n ? `${n} of ${students} ${students === 1 ? "student" : "students"} can't follow` : "";
+    if ($("audience").textContent !== text) $("audience").textContent = text;
+  }
+
   // Drop this tab's link to a session that was ended or no longer exists (e.g. the server restarted).
   function forgetSession() {
-    S.feed?.close(); S.feed = null; S.sessionId = null;
+    S.feed?.close(); S.feed = null; S.sessionId = S.key = null;
+    clearInterval(S.audienceTimer); $("audience").hidden = true;
     S.code = S.joinUrl = null; showStudentsButton();
     setDesktopButton(false);
-    $("share").hidden = true; $("stats").textContent = "";
+    $("end").hidden = $("say").hidden = true; $("stats").textContent = "";
     if ($("share-dialog").open) $("share-dialog").close();
   }
   function sessionLost() {
@@ -392,19 +439,21 @@ function consolePage() {
       sel.textContent = "";
       sel.appendChild(Object.assign(document.createElement("option"), { value: "", textContent: "Default microphone" }));
       devices.forEach((d, i) => sel.appendChild(Object.assign(document.createElement("option"), { value: d.deviceId, textContent: d.label || `Microphone ${i + 1}` })));
-      sel.value = devices.some((d) => d.deviceId === keep) ? keep : "";
+      if (navigator.mediaDevices.getDisplayMedia) sel.appendChild(Object.assign(document.createElement("option"), { value: COMPUTER, textContent: "Computer sound (video, Zoom)" }));
+      sel.value = keep === COMPUTER || devices.some((d) => d.deviceId === keep) ? keep : "";
     }
     checkSameDevice();
   }
 
   function checkSameDevice() {
     const same = secondMicOn() && $("mic-1").value === $("mic-2").value;
-    $("mic-hint").textContent = same ? "Both rows use the same microphone. Pick a different device for microphone 2." : "";
+    $("mic-hint").textContent = same ? "Both rows use the same source. Pick a different one for source 2." : "";
   }
 
   function setSecondMic(on, live = true) {
     $("mic-row-2").hidden = !on;
     $("add-mic").hidden = on;
+    $("label-field-1").hidden = !on; // names only appear in the captions once there are two sources
     store.set({ mic2On: on });
     checkSameDevice();
     if (!live || !S.wantOn) return;
@@ -413,19 +462,40 @@ function consolePage() {
   }
 
   function micError(e) {
+    if (e.name === "NotAllowedError" && e.fromScreen) return "Sharing the computer sound was cancelled.";
     return e.name === "NotAllowedError" ? "Microphone access was denied. Please allow it in the browser." : (e.message || String(e));
+  }
+
+  // The browser only offers sound together with a screen or tab picker; the picture is dropped immediately.
+  async function openComputerSound() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: "include",
+      });
+    } catch (e) { throw Object.assign(new Error(e.message), { name: e.name, fromScreen: true }); }
+    stream.getVideoTracks().forEach((t) => { t.stop(); stream.removeTrack(t); });
+    if (!stream.getAudioTracks().length) throw new Error("No sound was shared. Choose a tab or the whole screen and switch on \"Share audio\".");
+    return stream;
   }
 
   async function openMic(n) {
     const m = S.mics[n];
     const dev = $(`mic-${n}`).value;
-    m.stream = await navigator.mediaDevices.getUserMedia({
+    m.stream = dev === COMPUTER ? await openComputerSound() : await navigator.mediaDevices.getUserMedia({
       audio: { deviceId: dev ? { exact: dev } : undefined, channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
     });
     await listMics();
-    m.ctx = new AudioContext({ latencyHint: "interactive" });
+    let src;
+    try { // at 16 kHz the browser resamples; Firefox refuses to connect a microphone that way
+      m.ctx = new AudioContext({ latencyHint: "interactive", sampleRate: 16000 });
+      src = m.ctx.createMediaStreamSource(m.stream);
+    } catch {
+      m.ctx?.close().catch(() => {});
+      m.ctx = new AudioContext({ latencyHint: "interactive" });
+      src = m.ctx.createMediaStreamSource(m.stream);
+    }
     await m.ctx.audioWorklet.addModule("/static/js/pcm-worklet.js");
-    const src = m.ctx.createMediaStreamSource(m.stream);
     m.node = new AudioWorkletNode(m.ctx, "pcm-processor");
     const mute = m.ctx.createGain(); mute.gain.value = 0;
     src.connect(m.node).connect(mute).connect(m.ctx.destination);
@@ -435,7 +505,7 @@ function consolePage() {
     };
     m.stream.getAudioTracks()[0].addEventListener("ended", () => {
       if (!S.wantOn || S.mics[n].stream !== m.stream) return;
-      notice(`Microphone ${n} was disconnected.`, "error");
+      notice(`Sound source ${n} was disconnected.`, "error");
       if (n === 1) stop(); else stopMic(2);
     });
   }
@@ -456,7 +526,7 @@ function consolePage() {
     const ws = new WebSocket(`${proto}://${location.host}/api/captions/ws/ingest/${S.sessionId}?mic=${n}`);
     m.ws = ws;
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", secret: secret.get() }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", secret: secret.get(), key: S.key }));
     ws.onmessage = (msg) => {
       const ev = JSON.parse(msg.data);
       if (ev.type === "ready") { m.ready = true; m.retry = 0; ws.send(JSON.stringify({ type: "start" })); }
@@ -515,13 +585,15 @@ function consolePage() {
       const st = S.mics[n].stats;
       if (!st) continue;
       const p = [];
-      if (st.avg_final_latency != null) p.push(`delay ${st.avg_final_latency} s`);
-      if (st.utterances != null) p.push(`${st.utterances} ${st.utterances === 1 ? "sentence" : "sentences"}`);
+      if (st.avg_final_latency != null) p.push(`Delay ${st.avg_final_latency.toFixed(1)} s`);
       if (st.backlog) p.push(`${st.backlog} waiting`);
       if (p.length) box.append(Object.assign(document.createElement("span"), { textContent: (secondMicOn() ? `Mic ${n}: ` : "") + p.join(", ") }));
       slow ||= st.backlog >= 3;
     }
-    if (slow) box.append(Object.assign(document.createElement("span"), { className: "warn", textContent: "This model is too slow for live captions on this computer. Choose Nemotron or Parakeet, or use a GPU." }));
+    const problems = activeMics().map((n) => [n, MIC_PROBLEMS[S.mics[n].stats?.mic_problem]]).filter(([, text]) => text);
+    const advice = problems.map(([n, text]) => (secondMicOn() ? `Source ${n}: ` : "") + text).join(" ");
+    if ($("mic-problem").textContent !== advice) $("mic-problem").textContent = advice; // unchanged text is not read out again
+    if (slow) box.append(Object.assign(document.createElement("span"), { className: "warn", textContent: "This model is too slow for this computer. Try Parakeet or Nemotron." }));
   }
 
   // Time on air, shown next to the Live lamp.
@@ -567,7 +639,7 @@ function consolePage() {
   // ------------------------------------------------------------------ wiring
   async function endSession() {
     if (!S.sessionId) return;
-    if (!confirm("End this session? Captions will stop for everyone and the text will be deleted.")) return;
+    if (!confirm("End the session? Captions stop for everyone and the text is deleted.")) return;
     const sid = S.sessionId;
     await stop();
     await api(`/api/captions/session/${sid}`, { method: "DELETE" }).catch(() => {});
@@ -588,13 +660,15 @@ function consolePage() {
     renderSettings(S.info);
     $("app").hidden = false;
     if (navigator.mediaDevices?.enumerateDevices) listMics().catch(() => {});
-    if (!navigator.mediaDevices?.getUserMedia) notice("This browser or connection does not allow microphone access (HTTPS or localhost required).", "error");
+    if (!navigator.mediaDevices?.getUserMedia) notice("The browser only allows a microphone over HTTPS or on this computer itself.", "error");
 
     $("power").onclick = () => (S.wantOn ? stop() : start());
     for (const id of ["language", "local-model"]) $(id).addEventListener("change", onSettingsChange);
     for (const n of [1, 2]) {
       $(`mic-${n}`).addEventListener("change", async () => {
         store.set({ [`mic${n}`]: $(`mic-${n}`).value });
+        const label = $(`label-${n}`);
+        if ($(`mic-${n}`).value === COMPUTER && MIC_DEFAULT_LABELS.includes(label.value)) { label.value = "Video"; onSettingsChange(); }
         checkSameDevice();
         if (S.wantOn && (n === 1 || secondMicOn())) {
           closeMic(n);
@@ -605,6 +679,25 @@ function consolePage() {
     }
     $("add-mic").onclick = () => { setSecondMic(true); $("mic-2").focus(); };
     $("remove-mic").onclick = () => { setSecondMic(false); $("add-mic").focus(); };
+
+    $("terms").addEventListener("change", onSettingsChange);
+    $("slides-pick").onclick = () => $("slides").click();
+    $("slides").onchange = (e) => readSlides(e.target.files[0]);
+    const box = $("terms-box");
+    for (const type of ["dragover", "dragleave", "drop"]) box.addEventListener(type, (e) => {
+      e.preventDefault();
+      box.classList.toggle("drop", type === "dragover");
+      if (type === "drop") readSlides(e.dataTransfer.files[0]);
+    });
+    $("say").onsubmit = async (e) => {
+      e.preventDefault();
+      const text = $("say-text").value.trim();
+      if (!text || !(await ensureSession())) return;
+      const res = await api(`/api/captions/session/${S.sessionId}/say`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+      });
+      if (res.ok) $("say-text").value = ""; else notice(await errorMessage(res), "error");
+    };
 
     $("clear").onclick = async () => { if (S.sessionId) await api(`/api/captions/session/${S.sessionId}/clear`, { method: "POST" }); else renderer.reset(); };
     $("desktop-overlay").hidden = false;
@@ -676,7 +769,7 @@ function watchPage() {
   function showStatus(st) {
     if (ended || !st) return;
     lastStatus = st;
-    if (st.state === "listening") badge("live", "Live captions · AI");
+    if (st.state === "listening") badge("live", "Live");
     else if (st.state === "loading") badge("loading", "Starting…");
     else if (st.state === "error") badge("error", "Captions interrupted");
     else badge("idle", hasText ? "Captions stopped" : "Waiting to start");
@@ -701,7 +794,7 @@ function watchPage() {
       if (r.ok) { location.replace(`/watch?session=${encodeURIComponent((await r.json()).session_id)}`); return; }
       $("join-msg").textContent = r.status === 404 ? `No lecture with code ${code.slice(0, 3)}-${code.slice(3)} is running right now.` : "Could not join. Please try again.";
     } catch {
-      $("join-msg").textContent = "No connection to the caption server. Are you on the same Wi-Fi as the lecture?";
+      $("join-msg").textContent = "No connection. Are you on the same Wi-Fi as the lecturer?";
     }
     $("join-msg").hidden = false;
   });
@@ -714,10 +807,16 @@ function watchPage() {
   function atBottom() { return capsEl.scrollHeight - capsEl.scrollTop - capsEl.clientHeight < NEAR_BOTTOM; }
   capsEl.addEventListener("scroll", () => {
     renderer.follow = atBottom();
-    $("jump").hidden = renderer.follow;
+    if (renderer.follow) newLines = 0;
+    showJump();
   }, { passive: true });
+  let newLines = 0; // finished sentences since the reader scrolled up
+  function showJump() {
+    $("jump").hidden = renderer.follow;
+    $("jump-text").textContent = newLines ? `${newLines} new, jump to live` : "Jump to live";
+  }
   $("jump").onclick = () => {
-    renderer.follow = true;
+    renderer.follow = true; newLines = 0;
     renderer.scroll();
     $("jump").hidden = true;
     capsEl.focus({ preventScroll: true });
@@ -726,6 +825,23 @@ function watchPage() {
   function updateEmpty() {
     hasText = capsEl.children.length > 0;
     $("watch").classList.toggle("has-text", hasText);
+  }
+
+  // Finished sentences for screen readers, a few at a time so the hidden log stays small.
+  function speak(ev) {
+    const log = $("spoken");
+    log.lang = capsEl.lang;
+    log.append(Object.assign(document.createElement("p"), { textContent: ev.text }));
+    while (log.children.length > 5) log.firstChild.remove();
+  }
+
+  // "Can't follow": the lecturer sees how many pressed it, nothing else. Runs out by itself, like on the server.
+  let lostTimer = null;
+  function setLost(on) {
+    clearTimeout(lostTimer);
+    if (on) lostTimer = setTimeout(() => setLost(false), 90000);
+    $("lost").setAttribute("aria-pressed", String(on));
+    $("lost-note").textContent = on ? "The lecturer can see this" : "Anonymous";
   }
 
   // Keep the phone screen on while captions run (Screen Wake Lock; silently skipped where unsupported).
@@ -742,10 +858,16 @@ function watchPage() {
   function watch(sessionId) {
     $("join").hidden = true;
     $("watch").hidden = false;
+    $("foot").hidden = false;
+    $("lost").onclick = () => {
+      const on = $("lost").getAttribute("aria-pressed") !== "true";
+      if (feed.send(on ? "cant_follow" : "following")) setLost(on);
+      else $("lost-note").textContent = "No connection, please try again";
+    };
     const feed = CaptionFeed.connect(sessionId, {
       onConnection(ok) {
         if (ended) return;
-        if (!ok) badge("offline", "Reconnecting…");
+        if (!ok) { badge("offline", "Reconnecting…"); setLost(false); }
         else { showStatus(lastStatus); keepAwake(); }
       },
       onEvent(ev) {
@@ -753,9 +875,10 @@ function watchPage() {
         // Session gone: right after opening an old link -> join screen; mid-lecture (ended while offline) -> keep the text.
         if (ev.type === "error" && ev.fatal) {
           if (hasText) end();
-          else { feed.close(); showJoin("This lecture has ended or the link is out of date. Enter the current room code."); }
+          else { feed.close(); $("foot").hidden = true; showJoin("This lecture has ended. Enter a new room code to join another one."); }
           return;
         }
+        if (ev.type === "final" && ev.text) { speak(ev); if (!renderer.follow) { newLines += 1; showJump(); } }
         if (renderer.apply(ev)) updateEmpty();
         if (ev.type === "snapshot") showStatus(ev.status);
         else if (ev.type === "status") showStatus(ev);
@@ -767,6 +890,7 @@ function watchPage() {
     function end() {
       ended = true;
       feed.close();
+      $("foot").hidden = true;
       badge("ended", "Lecture ended");
       $("empty").textContent = "The lecture has ended.";
       wakeLock?.release().catch(() => {});

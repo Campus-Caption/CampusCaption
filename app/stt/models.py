@@ -1,7 +1,6 @@
 """Loads and caches the local speech models; runs inference on a dedicated thread.
 
-One inference thread is shared by all sessions on purpose: CPU inference already uses every core, so
-running two decodes at once only makes both slower. Loading runs on a second thread so a model that is
+One inference thread is shared by all sessions on purpose (see scheduler.py). Loading runs on a second thread so a model that is
 still downloading never blocks captions that are already running.
 """
 from __future__ import annotations
@@ -14,11 +13,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, Hashable, Protocol
 
 import numpy as np
 
 from app.config import Settings
+from app.stt.scheduler import InferenceScheduler, Job
 
 log = logging.getLogger("campuscaption.stt")
 
@@ -26,38 +26,39 @@ THREADS = max(1, min(8, os.cpu_count() or 2))  # CPU threads for local inference
 
 
 class BatchEngine(Protocol):
-    """A local model: transcribes one finished buffer (float32 mono 16 kHz) to plain text. Blocking."""
+    """A local model: transcribes one finished buffer (float32 mono 16 kHz) to plain text. Blocking.
+    Engines with `takes_terms = True` accept a third argument: the lecture's technical terms."""
 
     def transcribe(self, audio: np.ndarray, language: str | None) -> str: ...
 
 
 LOCAL_MODELS: dict[str, dict] = {
     "nemotron": {
-        "label": "NVIDIA Nemotron 3.5 ASR Streaming 0.6B (fastest and lightest)",
+        "label": "Nemotron 3.5 (light)",
         "needs": ("sherpa_onnx",),
         "pip": "sherpa-onnx",
         "size": "475 MB",
     },
     "parakeet": {
-        "label": "Parakeet v3 (fast, 25 languages)",
+        "label": "Parakeet v3 (runs on any laptop)",
         "needs": ("sherpa_onnx",),
         "pip": "sherpa-onnx",
         "size": "465 MB",
     },
     "whisper-turbo": {
-        "label": "Whisper large-v3-turbo (99 languages, GPU recommended)",
+        "label": "Whisper large-v3-turbo (needs a graphics card)",
         "needs": ("faster_whisper",),
         "pip": "faster-whisper",
-        "size": "1,6 GB",
+        "size": "1.6 GB",
     },
     "whisper-small": {
-        "label": "Whisper small (light, lower accuracy)",
+        "label": "Whisper small (less accurate)",
         "needs": ("faster_whisper",),
         "pip": "faster-whisper",
         "size": "470 MB",
     },
     "voxtral": {
-        "label": "Mistral Voxtral Mini 4B Realtime (best accuracy, NVIDIA GPU)",
+        "label": "Voxtral Mini 4B (needs 16 GB of graphics memory)",
         "needs": ("torch", "transformers", "mistral_common"),
         "pip": "torch transformers mistral-common[audio]",
         "size": "9 GB",
@@ -90,10 +91,10 @@ def _voxtral_factory(cfg: Settings, key: str, progress) -> BatchEngine:
 
 
 def _whisper_factory(cfg: Settings, key: str, progress) -> BatchEngine:
-    from app.stt.engines.whisper import WhisperEngine
+    from app.stt.engines.worker import WorkerEngine
 
     progress(0.1, "Loading model")
-    return WhisperEngine(key, str(Path(cfg.stt_model_dir) / "whisper"), cfg.stt_device, THREADS)
+    return WorkerEngine(key, str(Path(cfg.stt_model_dir) / "whisper"), cfg.stt_device, THREADS)
 
 
 # Tests replace entries here with fakes.
@@ -121,7 +122,7 @@ class LocalModels:
     def __init__(self, cfg: Settings) -> None:
         self._cfg = cfg
         self._entries = {k: _Entry() for k in LOCAL_MODELS}
-        self._infer = ThreadPoolExecutor(1, thread_name_prefix="stt-infer")
+        self._infer = InferenceScheduler()
         self._load = ThreadPoolExecutor(1, thread_name_prefix="stt-load")
         self._lock = threading.Lock()
         os.environ.setdefault("HF_HOME", str(Path(cfg.stt_model_dir) / "hf"))
@@ -200,10 +201,15 @@ class LocalModels:
         task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
 
     # ------------------------------------------------------------------ inference
-    async def transcribe(self, key: str, audio: np.ndarray, language: str | None) -> str:
+    async def transcribe(self, key: str, audio: np.ndarray, language: str | None, terms: list[str] | None = None,
+                         preview_lane: Hashable | None = None) -> str:
+        """`preview_lane`: set for live previews (one value per microphone); finished sentences go first."""
         engine = await self.ensure(key)
-        return await asyncio.get_running_loop().run_in_executor(self._infer, engine.transcribe, audio, language)
+        return await asyncio.wrap_future(self._infer.submit(Job(engine, audio, language, tuple(terms or ())), preview_lane))
 
     def shutdown(self) -> None:
-        self._infer.shutdown(wait=False, cancel_futures=True)
+        self._infer.shutdown()
+        for e in self._entries.values():
+            if hasattr(e.engine, "close"):
+                e.engine.close()
         self._load.shutdown(wait=False, cancel_futures=True)

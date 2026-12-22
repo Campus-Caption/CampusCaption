@@ -1,54 +1,55 @@
 <p align="center">
-  <img src="docs/images/banner.png?v=3" alt="CampusCaption: live captions on the lecturer's laptop and on a student's phone" width="100%">
+  <img src="docs/images/banner.png?v=5" alt="CampusCaption: live captions on the lecturer's laptop and on a student's phone" width="100%">
 </p>
 
 # CampusCaption
 
-**Live captions for lectures and campus events: on the projector, on the desktop and on every student's phone.**
+Live captions for lectures, on the projector and on every student's phone.
 
-Think of the student in the back row who can't hear the lecturer, the exchange student following in their second
-language, or the person with a hearing impairment who usually has to ask a friend for notes. CampusCaption turns what
-the lecturer says into text a second or two later, and everyone in the room can read along.
+In most lecture halls, students who hear badly, sit far back or are still learning the language miss part of what is
+said. Human captioners are expensive, and the captions built into video tools send the lecture to somebody else's
+cloud. CampusCaption is a student project that tries to do this locally: a speech model on the lecturer's laptop or a
+university server turns speech into text while it is spoken, and no audio is stored or passed on.
 
-It runs on your own computer. Speech recognition happens locally, the audio is never recorded, never written to disk
-and never sent anywhere. Students don't need an app or an account: they scan a QR code and read.
+It works, but it is not finished. This page also says what was hard and what we did about it.
+More about that, and about what is still open, is in the [wiki](https://github.com/Campus-Caption/CampusCaption/wiki/Challenges).
 
 ---
 
 ## What it looks like
 
-**In the lecture hall.** The captions float over whatever you are showing (slides, any program or a web page), so
-everyone can read along without looking away from it.
+**In the lecture hall.** The captions float over whatever is on the screen.
 
 <img src="docs/images/overlay.png?v=2" alt="Live captions floating over slides, a program window and a web browser" width="100%">
 
-**The lecturer's console.** Pick a microphone and a speech model, press *Start captions*, and the captions appear
-live. The sentence being spoken is shown in lighter grey until the model is sure.
+**For the lecturer.** Choose a sound source and a speech model and press *Start captions*. Words the model is not sure
+about yet are shown in grey.
 
-<img src="docs/images/console.png" alt="Lecturer console showing the current caption" width="100%">
+<img src="docs/images/console.png?v=4" alt="Lecturer console showing the current caption" width="100%">
 
-**On the students' phones.** Large, readable text that follows the lecture. Students choose their own text size and
-colours (dark, light or high contrast), can scroll back to re-read, and jump back to live with one tap.
+**For the students.** Scan the QR code and read. No app, no account.
 
 <p align="center">
-  <img src="docs/images/phone.png" alt="Phone view, dark theme" width="300">
+  <img src="docs/images/phone.png?v=4" alt="Phone view, dark theme" width="300">
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/images/phone-light.png" alt="Phone view with reading settings: light theme, large text" width="300">
+  <img src="docs/images/phone-light.png?v=4" alt="Phone view with reading settings: light theme, large text" width="300">
 </p>
 
-**Joining takes five seconds.** *Share with students* shows a room code and a QR code. Put it on the projector and
-students are in.
+<img src="docs/images/share.png?v=4" alt="Share dialog with QR code and room code" width="100%">
 
-<img src="docs/images/share.png" alt="Share dialog with QR code and room code" width="100%">
+---
 
-### Also in the box
+## What was hard
 
-- **Desktop overlay:** a transparent caption bar that floats above your slides, so captions appear on the projector
-  in any app (PowerPoint, PDF, browser). Drag to move, hover for size and colour.
-- **Two microphones:** one for the lecturer, one for audience questions. Each line is labelled, e.g.
-  *[Lecturer]* / *[Audience]*, and a question picked up by both mics is only shown once.
-- **No transcripts:** the text is for reading along live. It can't be downloaded and is deleted when the session ends.
-- **Optional password:** so only the lecturer can start, clear or end the captions. Students never need it.
+| Problem | What we do about it |
+|---|---|
+| **Captions come too late.** Most of the delay is not computing, it is waiting for silence to be sure a sentence is over. | The pause is used: the sentence is recognised as soon as the speaker pauses, so the text is ready when the pause is long enough. |
+| **Whisper wastes time on short sentences.** It always processes 30 seconds, even if somebody spoke for four. | We give the large model 15 seconds, which is faster and still accurate. Shorter windows made more mistakes. |
+| **Text that jumps while you read it.** | A word is only fixed once two recognitions in a row agree on it. Fixed words don't change until the sentence is finished. |
+| **Technical terms.** *PyTorch* becomes "pie torch", most of all in German lectures. | *Add your slides* picks the terms out of a PowerPoint or PDF and gives them to the model. |
+| **Nobody tells the lecturer that captions are failing.** | Students can press *Can't follow*. The lecturer sees how many did, never who. The console also says when a microphone is muted, too quiet or distorted. |
+| **One bad microphone ends everything.** | Quiet speech is raised automatically. Videos and online guests can be captioned from the computer's own sound, and a line can be typed by hand. |
+| **Graphics card crashes.** | Whisper runs in a process of its own. If the card fails, it is restarted and the same sentence is tried again. |
 
 ---
 
@@ -63,7 +64,7 @@ students are in.
 3. Open **http://127.0.0.1:8080/** in Chrome or Edge.
 4. Press **Start captions** and allow the microphone. Say something: the text appears under *Live captions*.
 
-That's it. To let students follow along, click **Share with students** and show the QR code.
+To let students follow along, click **Share with students** and show the QR code.
 
 > **Windows firewall:** the first time, Windows asks whether Python may use the network. Allow it for
 > *private networks*, otherwise phones can't connect.
@@ -99,7 +100,7 @@ Everything works without changing anything. If you want to, edit `.env` (created
 
 ## Which speech model should I use?
 
-All models run on your own computer. You can switch between them in the console, even during a lecture.
+You can switch models in the console, even during a lecture.
 
 | Model | Good for | Needs |
 |---|---|---|
@@ -109,8 +110,7 @@ All models run on your own computer. You can switch between them in the console,
 | **Whisper small** | 99 languages on modest hardware | Any laptop, lower accuracy |
 | **Voxtral Mini 4B** | The most accurate | NVIDIA GPU with ~16 GB, ~9 GB download, plus the optional lines in `requirements.txt` |
 
-**Not sure?** Let your computer decide. This command tries every model you have downloaded on a test recording and
-tells you which one is the best fit, by accuracy and by speed:
+To see which one suits your computer, run every downloaded model on a short test recording:
 
 ```bash
 pytest tests/test_model_quality.py -s
@@ -126,13 +126,9 @@ Speech models on speech_en.wav (5.4 s, language en), best first:
   Best option on this computer: whisper-small (WER 0%, RTF 0.03). Set STT_LOCAL_MODEL=whisper-small in .env.
 ```
 
-*WER* is the share of words the model got wrong (lower is better); *RTF* is how long it needs per second of audio
-(well under 1 is needed for live captions). The built-in sample is short and clear, so for a real decision use a
-minute of one of your own lectures (16 kHz mono WAV, e.g. `ffmpeg -i lecture.mp3 -ar 16000 -ac 1 lecture.wav`):
-
-```bash
-CC_BENCH_WAV=lecture.wav CC_BENCH_TEXT="what is said in the recording" CC_BENCH_LANG=de pytest tests/test_model_quality.py -s
-```
+*WER* is the share of wrong words; *RTF* is the computing time per second of audio. This sample is short and clean, so
+it only shows whether a model works and is fast enough. For a realistic comparison run
+`python scripts/benchmark_data.py` once and then `python scripts/benchmark.py --model parakeet --room hall`.
 
 ---
 
@@ -142,17 +138,18 @@ CC_BENCH_WAV=lecture.wav CC_BENCH_TEXT="what is said in the recording" CC_BENCH_
   networks block devices from seeing each other. A phone hotspot or the lecture-hall network usually works.
 - **Captions lag behind.** The console shows the delay under the captions. If it says the model is too slow,
   switch to Parakeet or Nemotron, or use a computer with an NVIDIA GPU.
-- **Wrong words for technical terms.** Speak a little slower at the start of a term, and choose the right language
-  instead of *Detect automatically*.
+- **Wrong words for technical terms.** Use *Add your slides*, and choose the language instead of *Detect
+  automatically*.
+- **Several lecturers share one server.** Each one opens the page and gets their own session, room code and QR code.
+  They can't see or end each other's sessions.
 - **The server runs on another machine** (e.g. a GPU server reached through SSH). Set up your laptop once (needs
-  Python), then the *Desktop overlay* button opens the caption bar as usual:
+  Python; repeat it after an update of this script), then the *Desktop overlay* button opens the caption bar as usual:
 
   ```
   powershell -ExecutionPolicy Bypass -File setup-overlay-link.ps1
   ```
 
-  The bar runs straight from the server through the SSH tunnel, without saving a file, and follows whichever session
-  is running. The first time, the browser asks whether it may open Python: tick *Always allow*. Without the setup,
+  The bar runs straight from the server through the SSH tunnel, without saving a file, and shows your own lecture. The first time, the browser asks whether it may open Python: tick *Always allow*. Without the setup,
   this command does the same:
   `python -c "import urllib.request as u; exec(u.urlopen('http://localhost:8080/api/captions/overlay.py').read())"`
 
@@ -160,8 +157,10 @@ CC_BENCH_WAV=lecture.wav CC_BENCH_TEXT="what is said in the recording" CC_BENCH_
 
 Audio lives only in memory while it is being turned into text and is never saved. An automated test
 (`tests/test_app.py`) streams audio through the whole pipeline and fails if a single file is written or any audio
-ends up in the logs. The captions are never saved to a file and
-there is no transcript download. When a session ends, its captions are deleted from the server.
+ends up in the logs. This is a live caption tool, not a
+transcript: the server only remembers the last 50 sentences, for phones that join or reconnect, never writes them to a
+file, and deletes them when the session ends. Slides are read in memory and forgotten; only the list of terms is kept,
+in the lecturer's browser. The pages load nothing from other servers.
 
 ---
 
@@ -176,6 +175,7 @@ app/desktop_overlay.py  the floating caption bar (tkinter)
 app/stt/                speech pipeline: voice detection -> sentence cutting -> recognizer -> sessions, plus model engines
 frontend/               index.html (console), watch.html (phones), static/ (CSS, app.js, icons)
 tests/                  pytest: app + pipeline with fake models, and the real-model comparison
+scripts/                the benchmark and its download script
 ```
 
 Run the tests with `pytest`. They use stand-in models, so they are fast and never download anything; only

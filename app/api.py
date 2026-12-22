@@ -4,24 +4,28 @@ import hmac
 import io
 import json
 import logging
+import time
 
 import segno
-from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from app.config import get_settings, url_is_loopback
 from app.desktop_overlay import DesktopOverlayManager, launcher_source
-from app.stt.manager import CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
+from app.stt.manager import LOST_FOR_S, CaptionSession, EngineUnavailable, SessionManager, TooManySessions, format_code
+from app.stt.terms import UnreadableSlides, slide_terms
 from app.stt.types import SessionSettings
 
 log = logging.getLogger("campuscaption.api")
 router = APIRouter(prefix="/api")
 
 MAX_FRAME_BYTES = 64 * 1024
+MAX_SLIDES_BYTES = 60 * 1024 * 1024
 MAX_LISTENERS = 500
 MAX_SNAPSHOT_WORDS = 1000
 SECRET_HEADER = "X-Lecturer-Secret"
+KEY_HEADER = "X-Session-Key"
 AUTH_TIMEOUT_S = 5.0
 
 
@@ -31,6 +35,7 @@ class SessionOut(BaseModel):
     settings: SessionSettings
     code: str        # room code students type or scan, e.g. K7P-42Q
     join_url: str    # what the QR code opens
+    key: str         # sent back with every control request, so lecturers cannot touch each other's sessions
 
 
 class SessionCreate(BaseModel):
@@ -43,6 +48,11 @@ class SettingsPatch(BaseModel):
     local_model: str | None = None
     language: str | None = Field(None, pattern=r"^(auto|[a-z]{2})$")
     speakers: list[str] | None = None
+    terms: list[str] | None = None
+
+
+class TypedCaption(BaseModel):
+    text: str = Field(min_length=1, max_length=300, pattern=r"\S")
 
 
 # --------------------------------------------------------------------------- helpers / dependencies
@@ -87,7 +97,11 @@ def any_session(session_id: str, manager: SessionManager = Depends(get_manager))
     return s
 
 
-def owned_session(_: None = Depends(require_lecturer), s: CaptionSession = Depends(any_session)) -> CaptionSession:
+def owned_session(request: Request, _: None = Depends(require_lecturer),
+                  s: CaptionSession = Depends(any_session)) -> CaptionSession:
+    """The session, if the request comes from the lecturer who started it (students know its id, not its key)."""
+    if not hmac.compare_digest(request.headers.get(KEY_HEADER, "").encode(), s.key.encode()):
+        raise _http(403, "not_yours", "This session belongs to another lecturer.")
     return s
 
 
@@ -101,7 +115,7 @@ def join_url(request: Request, s: CaptionSession) -> str:
 
 
 def _out(s: CaptionSession, request: Request) -> SessionOut:
-    return SessionOut(session_id=s.id, settings=s.settings, code=format_code(s.code), join_url=join_url(request, s))
+    return SessionOut(session_id=s.id, key=s.key, settings=s.settings, code=format_code(s.code), join_url=join_url(request, s))
 
 
 # --------------------------------------------------------------------------- info
@@ -179,6 +193,34 @@ def clear(s: CaptionSession = Depends(owned_session)):
     return {"ok": True}
 
 
+@router.post("/captions/session/{session_id}/say")
+def say(body: TypedCaption, s: CaptionSession = Depends(owned_session)):
+    """Show a typed line as a caption, e.g. when a microphone fails."""
+    s.say(body.text)
+    return {"ok": True}
+
+
+@router.get("/captions/session/{session_id}/audience")
+def audience(s: CaptionSession = Depends(owned_session)):
+    """For the lecturer only: how many students are reading and how many can't follow."""
+    return s.audience()
+
+
+@router.post("/captions/terms", dependencies=[Depends(require_lecturer)])
+async def read_slides(request: Request):
+    """Technical terms of a .pptx / .pdf sent as the request body. The file is read in memory and forgotten
+    (a multipart upload would be spooled to disk)."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_SLIDES_BYTES:
+            raise _http(413, "too_large", "This file is too large (60 MB at most).")
+    try:
+        return {"terms": await asyncio.to_thread(slide_terms, bytes(data))}
+    except UnreadableSlides as exc:
+        raise _http(422, "unreadable_slides", str(exc))
+
+
 @router.delete("/captions/session/{session_id}")
 async def end_session(s: CaptionSession = Depends(owned_session), manager: SessionManager = Depends(get_manager),
                       desktop: DesktopOverlayManager = Depends(get_desktop)):
@@ -214,12 +256,13 @@ def current_session(manager: SessionManager = Depends(get_manager)):
 
 
 @router.get("/captions/overlay.py", dependencies=[Depends(require_local_client)])
-def desktop_overlay_script(request: Request):
+def desktop_overlay_script(request: Request, session: str = Query("", pattern=r"^[0-9a-f-]{0,36}$")):
     """The caption bar for the lecturer's own computer, for when this server cannot open a window itself (e.g. a
     GPU machine behind an SSH tunnel). The laptop runs it straight from here, nothing is saved:
     python -c "import urllib.request as u; exec(u.urlopen('http://localhost:8080/api/captions/overlay.py').read())"
-    Only through the tunnel (local clients), like the other overlay endpoints."""
-    return PlainTextResponse(launcher_source(str(request.base_url)), media_type="text/plain; charset=utf-8",
+    `?session=`: show this lecture. Without it the bar shows the newest one, which on a shared server may be a
+    colleague's. Only through the tunnel (local clients), like the other overlay endpoints."""
+    return PlainTextResponse(launcher_source(str(request.base_url), session), media_type="text/plain; charset=utf-8",
                              headers={"Cache-Control": "no-store"})
 
 
@@ -229,22 +272,24 @@ async def ws_ingest(ws: WebSocket, session_id: str, mic: int = 1):
     """Browser microphone -> server: binary frames of 16 kHz mono PCM16 little-endian, plus JSON control
     messages ({"type": "start" | "stop" | "ping"}). `?mic=1|2`: each microphone gets its own socket and recognizer.
 
-    With a lecturer secret the first message must be {"type":"auth","secret":"..."} (in the body, so it never
-    appears in access logs); otherwise the socket is closed with 4401."""
+    The first message must be {"type": "auth", "key": <session key>, "secret": <lecturer password, if one is set>}
+    (in the body, so neither appears in access logs); otherwise the socket is closed with 4401 or 4403."""
     manager: SessionManager = ws.app.state.captions
     await ws.accept()
-    if get_settings().lecturer_secret:
-        try:
-            msg = json.loads(await asyncio.wait_for(ws.receive_text(), AUTH_TIMEOUT_S))
-            given = msg.get("secret") if isinstance(msg, dict) and msg.get("type") == "auth" else None
-        except Exception:
-            given = None
-        if not isinstance(given, str) or not secret_ok(given):
-            await ws.close(4401)
-            return
+    try:
+        msg = json.loads(await asyncio.wait_for(ws.receive_text(), AUTH_TIMEOUT_S))
+        auth = msg if isinstance(msg, dict) and msg.get("type") == "auth" else {}
+    except Exception:
+        auth = {}
+    if not secret_ok(str(auth.get("secret", ""))):
+        await ws.close(4401)
+        return
     session = manager.get(session_id)
     if session is None:
         await ws.close(4404)
+        return
+    if not hmac.compare_digest(str(auth.get("key", "")).encode(), session.key.encode()):
+        await ws.close(4403)
         return
     if mic not in session.channels:
         await ws.close(4422)
@@ -323,7 +368,12 @@ async def ws_listen(ws: WebSocket, session_id: str, words: int = 0):
 
     async def receiver() -> None:
         while True:
-            await ws.receive_text()
+            # the only thing a viewer can send; the lecturer sees how many did, students see nothing
+            msg = await ws.receive_text()
+            if msg == "cant_follow":
+                sub.lost_until = time.monotonic() + LOST_FOR_S
+            elif msg == "following":
+                sub.lost_until = 0.0
 
     tasks = [asyncio.create_task(sender()), asyncio.create_task(receiver())]
     try:

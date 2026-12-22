@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("campuscaption.desktop_overlay")
 
+MAX_LINES = 3
 THEMES = ("transparent", "dark", "light", "contrast")
 WINDOWS = sys.platform == "win32"  # only Windows can make one colour fully transparent (chroma key)
 FONT_FAMILY = "Segoe UI" if WINDOWS else "Helvetica"
@@ -340,7 +341,6 @@ class DesktopOverlayApp:
 
         self.theme = "transparent"
         self.font_size = 26
-        self.max_lines = 3
         self.hovered = False
         self._drag_origin: tuple[int, int] | None = None
         self._resize_origin: tuple[int, int, int, int] | None = None
@@ -378,11 +378,10 @@ class DesktopOverlayApp:
         )
         self.btn_minus = tk.Button(self.toolbar, text="A−", command=lambda: self._step_font(-3), **self._btn_style)
         self.btn_plus = tk.Button(self.toolbar, text="A+", command=lambda: self._step_font(3), **self._btn_style)
-        self.btn_lines = tk.Button(self.toolbar, text="3 lines", command=self._cycle_lines, **self._btn_style)
         self.btn_theme = tk.Button(self.toolbar, text="Transparent", command=self._cycle_theme, **self._btn_style)
         self.btn_close = tk.Button(self.toolbar, text="✕", command=self._close,
                                    **{**self._btn_style, "fg": "#ff5c8a", "activebackground": "#c8003c", "padx": 8})
-        for btn in (self.btn_minus, self.btn_plus, self.btn_lines, self.btn_theme, self.btn_close):
+        for btn in (self.btn_minus, self.btn_plus, self.btn_theme, self.btn_close):
             btn.pack(side="left", padx=1)
 
         # Bottom-right resize grip (shown on hover)
@@ -443,16 +442,9 @@ class DesktopOverlayApp:
             self.root.attributes("-alpha", alpha)
 
         self.btn_theme.configure(text=t.capitalize())
-        self.btn_lines.configure(text=f"{self.max_lines} " + ("line" if self.max_lines == 1 else "lines"))
 
     def _step_font(self, delta: int) -> None:
         self.font_size = max(16, min(64, self.font_size + delta))
-        self._fit_height()
-        self._render()
-
-    def _cycle_lines(self) -> None:
-        self.max_lines = (self.max_lines % 5) + 1
-        self.btn_lines.configure(text=f"{self.max_lines} " + ("line" if self.max_lines == 1 else "lines"))
         self._fit_height()
         self._render()
 
@@ -470,7 +462,7 @@ class DesktopOverlayApp:
 
     def _desired_height(self) -> int:
         # caption lines, bottom padding (18) and room above for the hover toolbar
-        return max(110, self._line_height() * self.max_lines + 52)
+        return max(110, self._line_height() * MAX_LINES + 52)
 
     def _fit_height(self) -> None:
         desired = self._desired_height()
@@ -585,7 +577,7 @@ class DesktopOverlayApp:
                     self.canvas.create_text(pad_x, y, text=hint_text, font=hint_font, fill=fg, anchor="sw")
             return
 
-        # Flatten wrapped lines from all visible items, keeping the newest `max_lines`
+        # Flatten wrapped lines from all visible items, keeping the newest MAX_LINES
         rendered: list[tuple[str, bool]] = []
         for item in items:
             full = f"{item['prefix']}{item['text']}"
@@ -593,7 +585,7 @@ class DesktopOverlayApp:
                 rendered.append((ln, bool(item["live"])))
         # never draw a line cut off at the top edge, e.g. after the window was resized smaller
         fits = max(1, (self.win_h - pad_bottom) // line_h)
-        rendered = rendered[-min(self.max_lines, fits) :]
+        rendered = rendered[-min(MAX_LINES, fits) :]
 
         if self.theme == "light":
             fg_final, fg_live = "#111111", "#444444"
@@ -739,15 +731,20 @@ def run_overlay() -> None:
 def run_remote(base_url: str, session_id: str | None = None) -> None:
     _enable_windows_dpi_awareness()
     if session_id:
-        DesktopOverlayApp().run(lambda q: poll_session(base_url, session_id, q))
+        def show(q: queue.Queue) -> None:
+            poll_session(base_url, session_id, q)
+            q.put({"type": "close"})  # the lecture is over; the button opens a bar for the next one
+
+        DesktopOverlayApp().run(show)
     else:
         DesktopOverlayApp().run(lambda q: follow_current(base_url, q))
 
 
-def launcher_source(base_url: str) -> str:
+def launcher_source(base_url: str, session_id: str = "") -> str:
     """This file with the server address filled in, for a laptop to run straight from the server."""
     src = Path(__file__).read_text(encoding="utf-8")
-    return src.replace('REMOTE_URL = ""', f"REMOTE_URL = {json.dumps(base_url.rstrip('/'))}", 1)
+    src = src.replace('REMOTE_URL = ""', f"REMOTE_URL = {json.dumps(base_url.rstrip('/'))}", 1)
+    return src.replace('REMOTE_SESSION = ""', f"REMOTE_SESSION = {json.dumps(session_id)}", 1)
 
 
 if __name__ == "__main__":

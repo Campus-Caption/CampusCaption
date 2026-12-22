@@ -24,7 +24,7 @@
 
   <dialog id="share-dialog" class="share" aria-labelledby="share-h">
     <h2 id="share-h">Students follow on their phones</h2>
-    <p class="hint">They scan the QR code, or open the address and type the room code. No app, no account.</p>
+    <p class="hint">Scan the code, or open the address and type the room code.</p>
     <div class="share-grid">
       <img id="share-qr" alt="QR code that opens the captions on a phone" width="220" height="220" />
       <div class="share-text">
@@ -36,10 +36,8 @@
       </div>
     </div>
     <p id="share-warn" class="notice error" hidden>
-      Phones can't reach this computer yet. Set <code>HOST=0.0.0.0</code> in
-      <code>.env</code> and restart, or set <code>PUBLIC_URL</code> to the address students can open.
+      Phones can't reach this computer yet. Set <code>HOST=0.0.0.0</code> in <code>.env</code> and restart.
     </p>
-    <p class="hint">Late arrivals see the last 100 words and can scroll back through the last 500. <b>Clear screen</b> and <b>End session</b> remove the text on the phones too.</p>
     <form method="dialog" class="share-foot"><button type="submit" class="primary">Done</button></form>
   </dialog>
 
@@ -55,12 +53,12 @@
           <time id="clock" hidden>0:00</time>
         </p>
       </header>
+      <p id="audience" class="audience" role="status" hidden></p>
       <div id="preview" class="preview cap-box">
-        <div id="caps" class="cap-scroll" aria-live="polite"></div>
+        <div id="caps" class="cap-scroll"></div>
         <div class="preview-empty">
           <svg class="empty-icon" aria-hidden="true"><use href="/static/img/interface.svg#captions"/></svg>
-          <p>Waiting for captions</p>
-          <span class="start-hint">Start captions, then speak into your microphone.</span>
+          <p>Captions appear here</p>
         </div>
       </div>
       <progress id="progress" max="1" value="0" aria-label="Model loading progress" hidden></progress>
@@ -71,23 +69,29 @@
           <svg class="icon play" aria-hidden="true"><use href="/static/img/interface.svg#play"/></svg><svg class="icon stop" aria-hidden="true"><use href="/static/img/interface.svg#stop"/></svg><span id="power-label">Start captions</span>
         </button>
         <button id="clear" type="button" class="quiet">Clear screen</button>
+        <button id="end" type="button" class="quiet" hidden>End session</button>
       </div>
+      <form id="say" class="say" hidden>
+        <input id="say-text" type="text" maxlength="300" autocomplete="off" aria-label="Type a caption"
+               placeholder="Type a caption" />
+        <button type="submit">Show</button>
+      </form>
     </section>
 
     <div class="settings" role="region" aria-label="Session settings" tabindex="0">
       <section id="mics" aria-labelledby="mics-h">
-        <h2 id="mics-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#mic"/></svg> Microphones</h2>
+        <h2 id="mics-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#mic"/></svg> Sound</h2>
         <div class="strip" id="mic-row-1">
-          <label class="field">Microphone 1
+          <label class="field">Sound source
             <select id="mic-1"><option value="">Default microphone</option></select>
           </label>
-          <label class="field">Speaker label
+          <label class="field" id="label-field-1" hidden>Speaker label
             <input id="label-1" aria-label="Microphone 1 speaker label" type="text" maxlength="24" value="Lecturer" />
           </label>
           <div class="meter" role="img" aria-label="Microphone 1 level"><i id="meter-1"></i></div>
         </div>
         <div class="strip" id="mic-row-2" hidden>
-          <label class="field">Microphone 2
+          <label class="field">Second source
             <select id="mic-2"><option value="">Default microphone</option></select>
           </label>
           <label class="field">Speaker label
@@ -96,8 +100,9 @@
           <div class="meter" role="img" aria-label="Microphone 2 level"><i id="meter-2"></i></div>
           <button id="remove-mic" class="quiet" type="button" aria-label="Remove microphone 2">Remove</button>
         </div>
-        <button id="add-mic" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#plus"/></svg> Add a second microphone</button>
+        <button id="add-mic" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#plus"/></svg> Add a second source</button>
         <p class="hint warn" id="mic-hint"></p>
+        <p class="hint warn" id="mic-problem" role="status"></p>
       </section>
 
       <section id="recognition" aria-labelledby="rec-h">
@@ -119,16 +124,15 @@
             </select>
           </label>
         </div>
-        <p class="hint" id="model-hint"></p>
-      </section>
-
-      <section id="output" aria-labelledby="out-h">
-        <h2 id="out-h"><svg class="icon" aria-hidden="true"><use href="/static/img/interface.svg#report"/></svg> End of lecture</h2>
-        <div id="share" hidden>
-          <div class="actions">
-            <button id="end" type="button">End session</button>
-          </div>
+        <div class="terms" id="terms-box">
+          <button id="slides-pick" type="button">Add your slides</button>
+          <label class="field" id="terms-field" hidden>Technical terms
+            <textarea id="terms" rows="3" spellcheck="false"></textarea>
+          </label>
+          <input id="slides" type="file" accept=".pptx,.pdf" hidden />
+          <p class="hint" id="terms-hint" role="status">So technical terms are spelled right. The file is not saved.</p>
         </div>
+        <p class="hint" id="model-hint"></p>
       </section>
     </div>
   </main>

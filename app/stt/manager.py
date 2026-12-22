@@ -16,20 +16,23 @@ import numpy as np
 from app.config import Settings
 from app.stt.models import LOCAL_MODELS, LocalModels
 from app.stt.recognizers import ChunkedRecognizer
+from app.stt.terms import TermFixer
 from app.stt.types import SAMPLE_RATE, SessionSettings
 
 log = logging.getLogger("campuscaption.stt")
 
 MAX_PENDING_SECONDS = 10      # audio buffered while the recognizer is still starting
-MAX_HISTORY = 3000
+MAX_HISTORY = 50                # sentences kept for screens that join or reconnect; older ones are forgotten
 SESSION_RETENTION_S = 12 * 3600  # an idle session stays readable this long
 MAX_MICS = 2                  # e.g. lecturer lav mic + audience mic
+ABANDONED_S = 900             # a session nobody is connected to is dropped after this long when a new one starts
 CROSSTALK_WINDOW_S = 6.0      # a sentence repeated by the other mic within this window is a duplicate
 CROSSTALK_SIMILARITY = 0.8
 SNAPSHOT_HISTORY = 20         # default sentence count for reconnecting viewers; phones request a word count
 # Room codes students type on a phone: no 0/O, 1/I/L, so nothing can be misread off a projector.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 6
+LOST_FOR_S = 90               # a student's "I can't follow" counts for this long
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 
@@ -76,6 +79,8 @@ class Subscriber:
         self._queue: deque[dict] = deque(maxlen=500)
         self._partial: dict | None = None
         self._event = asyncio.Event()
+        self.student = False
+        self.lost_until = 0.0  # this viewer pressed "Can't follow"; only ever used as part of a count
 
     def push(self, ev: dict) -> None:
         if ev["type"] == "partial":
@@ -120,6 +125,7 @@ class Channel:
 class CaptionSession:
     def __init__(self, manager: "SessionManager", settings: SessionSettings, code: str = "") -> None:
         self.id = str(uuid.uuid4())
+        self.key = secrets.token_urlsafe(16)  # proves that a request comes from the lecturer who started the session
         self.code = code  # short room code for students (see SessionManager.by_code)
         self.settings = settings
         self.mgr = manager
@@ -134,6 +140,7 @@ class CaptionSession:
         self._lock = asyncio.Lock()
         self._max_id = 0
         self._cleared_upto = 0
+        self._fixer = TermFixer(settings.terms)
 
     @property
     def ingest_active(self) -> bool:
@@ -148,6 +155,7 @@ class CaptionSession:
         """`words`: the first snapshot carries the last sentences totalling at least this many words (phones
         that join late see a little context) instead of the last SNAPSHOT_HISTORY sentences."""
         sub = Subscriber()
+        sub.student = words > 0  # phones ask for words; the console and the desktop bar do not
         self.subs.add(sub)
         sub.push(self.snapshot(words))
         return sub
@@ -248,6 +256,7 @@ class CaptionSession:
         async with self._lock:
             old = self.settings
             self.settings = new
+            self._fixer = TermFixer(new.terms)  # a new list of terms applies from the next words on
             self.broadcast({"type": "settings", "settings": self.public_settings()})
             changed = (old.local_model, old.language) != (new.local_model, new.language)
             running = [c for c in self.channels.values() if c.rec is not None]
@@ -261,6 +270,7 @@ class CaptionSession:
                 for rec in fresh.values():
                     await rec.stop(False)
                 self.settings = old  # keep the working model running
+                self._fixer = TermFixer(old.terms)
                 self.broadcast({"type": "settings", "settings": self.public_settings()})
                 self._set_status("listening", "Switch failed, the previous model keeps running.")
                 raise
@@ -313,10 +323,13 @@ class CaptionSession:
         self.mgr.check_engine(s)
         await self.mgr.models.ensure(key)
 
-        async def transcribe(audio: np.ndarray) -> str:
-            return await self.mgr.models.transcribe(key, audio, lang)
+        lane = (self.id, ch.number, gen)
 
-        return ChunkedRecognizer(emit, transcribe)
+        async def transcribe(audio: np.ndarray, preview_lane=None) -> str:
+            text = await self.mgr.models.transcribe(key, audio, lang, self.settings.terms, preview_lane)
+            return self._fixer(text)
+
+        return ChunkedRecognizer(emit, transcribe, preview=lambda audio: transcribe(audio, lane))
 
     # ------------------------------------------------------------------ recogniser events
     def _caption_id(self, ch: Channel, gen: int, local: int) -> int:
@@ -326,7 +339,7 @@ class CaptionSession:
         if gid is None:
             self._max_id += 1
             gid = ch.ids[key] = self._max_id
-            if len(ch.ids) > 4 * MAX_HISTORY:
+            if len(ch.ids) > 20 * MAX_HISTORY:
                 for k in list(ch.ids)[: len(ch.ids) // 2]:
                     del ch.ids[k]
         return gid
@@ -383,6 +396,20 @@ class CaptionSession:
         self.live.clear()
         self.broadcast({"type": "clear"})
 
+    def say(self, text: str) -> None:
+        """A caption typed by the lecturer or a helper: works without any microphone."""
+        self._max_id += 1
+        now = time.monotonic() - self.t0
+        u = Utterance(self._max_id, now, now, " ".join(text.split()))
+        self.history.append(u)
+        self.broadcast({"type": "final", **u.public(), "latency": 0.0})
+
+    def audience(self) -> dict:
+        """How many students are reading, and how many pressed "Can't follow" just now. Numbers, never who."""
+        now = time.monotonic()
+        students = [s for s in self.subs if s.student]
+        return {"students": len(students), "cant_follow": sum(s.lost_until > now for s in students)}
+
     def stats(self, mic: int = 1) -> dict:
         ch = self.channels[mic]
         return {"mic": mic, "dropped_seconds": round(ch.dropped_samples / SAMPLE_RATE, 1),
@@ -433,14 +460,14 @@ class SessionManager:
     def engines(self) -> dict:
         return {
             "models": [self.models.status(k) for k in LOCAL_MODELS],
-            "privacy": "Audio is processed only by this CampusCaption server, never recorded or sent to third parties.",
+            "privacy": "Audio is never recorded or sent to third parties.",
             "defaults": self.default_settings().model_dump(),
         }
 
     # ------------------------------------------------------------------ sessions
     def create(self, settings: SessionSettings | None) -> CaptionSession:
         for sid, s in list(self.sessions.items()):  # reloading the page must not leak idle sessions
-            if not s.ingest_active and not s.subs:
+            if not s.ingest_active and not s.subs and time.time() - s.touched > ABANDONED_S:
                 self.sessions.pop(sid, None)
         live = [s for s in self.sessions.values() if s.ingest_active]
         if self.cfg.stt_max_sessions and len(live) >= self.cfg.stt_max_sessions:

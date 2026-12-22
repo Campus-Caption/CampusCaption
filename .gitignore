@@ -23,7 +23,8 @@ build/
 !tests/data/speech_en.wav
 recordings/
 
-# Downloaded models
+# Downloaded models and benchmark recordings
+data/
 models/
 *.bin
 *.pt

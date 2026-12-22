@@ -31,7 +31,10 @@ if (-not $pythonw) { Write-Error "Python was not found. Install it from python.o
 # Runs when the button is clicked. It only ever talks to this computer (the SSH tunnel), whatever link a page
 # uses, and only runs what is really the CampusCaption caption bar.
 $bootstrap = @"
-import socket, sys, time, urllib.request
+import re, socket, sys, time, urllib.request
+# The link names the lecture to show; anything else in it is ignored.
+found = re.search("session=([0-9a-f-]{36})$", sys.argv[1] if len(sys.argv) > 1 else "")
+query = "?session=" + found.group(1) if found else ""
 lock = socket.socket()
 try:
     lock.bind(("127.0.0.1", 47231))  # one caption bar at a time: a second click does nothing
@@ -40,7 +43,7 @@ except OSError:
 src = None
 for _ in range(20):
     try:
-        src = urllib.request.urlopen("http://localhost:$Port/api/captions/overlay.py", timeout=5).read()
+        src = urllib.request.urlopen("http://localhost:$Port/api/captions/overlay.py" + query, timeout=5).read()
         break
     except Exception:
         time.sleep(1)
@@ -55,7 +58,7 @@ New-Item -Path "$key\shell\open\command" -Force | Out-Null
 Set-ItemProperty -Path $key -Name "(default)" -Value "URL:CampusCaption caption bar"
 Set-ItemProperty -Path $key -Name "URL Protocol" -Value ""
 Set-ItemProperty -Path "$key\shell\open\command" -Name "(default)" `
-    -Value "`"$pythonw`" -c `"exec(__import__('base64').b64decode('$b64'))`""
+    -Value "`"$pythonw`" -c `"exec(__import__('base64').b64decode('$b64'))`" `"%1`""
 
 Write-Host "Done. With the SSH tunnel open, click 'Desktop overlay' in the console."
 Write-Host "The first time, the browser asks whether it may open Python: tick 'Always allow' and click Open."

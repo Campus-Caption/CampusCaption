@@ -24,7 +24,8 @@ class Cut:
     audio: np.ndarray  # float32 mono, trailing silence trimmed
     start: int
     end: int
-    reason: str  # "silence" | "max_length" | "flush"
+    reason: str  # "silence" | "complete" | "max_length" | "flush"
+    quiet_s: float = 0.0  # silence between the last word and this cut
 
 
 @dataclass
@@ -67,6 +68,21 @@ class Segmenter:
     def duration(self) -> float:
         return len(self._frames) * FRAME_SECONDS
 
+    @property
+    def quiet_s(self) -> float:
+        """How long the speaker has been silent inside the open utterance."""
+        return self._silence_run * FRAME_SECONDS
+
+    def so_far(self) -> np.ndarray | None:
+        """The audio a cut right now would return (trailing silence trimmed)."""
+        if not self.in_speech or not self._frames:
+            return None
+        return np.concatenate(self._frames[: self._keep()])
+
+    def end_now(self) -> Cut | Dropped:
+        """End the open utterance before the full silence has passed: the sentence is known to be complete."""
+        return self._finish(self._keep(), "complete")
+
     def snapshot(self) -> np.ndarray | None:
         """Audio of the utterance so far (copy), or None when nobody is speaking."""
         if not self.in_speech or not self._frames:
@@ -102,8 +118,7 @@ class Segmenter:
             self._silence_run += 1
 
         if self._silence_run >= self._end_frames:
-            keep = len(self._frames) - self._silence_run + self._tail_frames
-            events.append(self._finish(keep, "silence"))
+            events.append(self._finish(self._keep(), "silence"))
         elif len(self._frames) >= self._max_frames:
             split = self._best_split()
             cut = self._finish(split, "max_length", keep_going=True)
@@ -118,6 +133,9 @@ class Segmenter:
         return [self._finish(len(self._frames), "flush")]
 
     # ------------------------------------------------------------------ internals
+    def _keep(self) -> int:
+        return len(self._frames) - max(0, self._silence_run - self._tail_frames)
+
     def _best_split(self) -> int:
         """Where to cut an over-long utterance: the middle of the latest pause in the last ~5 s."""
         lo = max(0, len(self._probs) - int(5.0 / FRAME_SECONDS))
@@ -144,6 +162,7 @@ class Segmenter:
         head, rest = self._frames[:keep], self._frames[keep:]
         head_probs, rest_probs = self._probs[:keep], self._probs[keep:]
         voiced = sum(p >= self.threshold for p in head_probs)
+        quiet_s = self.quiet_s
         start = self._utt_start
         end = start + keep * FRAME
         if keep_going:
@@ -157,4 +176,4 @@ class Segmenter:
             self._speech_run = self._silence_run = self._voiced = 0
         if voiced < self._min_voiced:
             return Dropped()
-        return Cut(np.concatenate(head), start, end, reason)
+        return Cut(np.concatenate(head), start, end, reason, quiet_s)

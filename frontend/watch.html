@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
   <title>CampusCaption Live</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700;800&display=swap" />
   <link rel="icon" type="image/svg+xml" sizes="any" href="/static/img/favicon.svg" />
   <link rel="stylesheet" href="/static/css/watch.css" />
 </head>
@@ -64,22 +61,26 @@
              spellcheck="false" maxlength="9" placeholder="K7P-42Q" required />
       <button type="submit" class="primary">Join</button>
     </form>
-    <p class="hint">Enter the room code from your lecturer or scan the QR code with your camera.</p>
   </main>
 
   <main id="watch" class="watch" hidden>
-    <div id="caps" class="cap-scroll feed" aria-live="polite" tabindex="0" aria-label="Live captions"></div>
+    <div id="caps" class="cap-scroll feed" tabindex="0" role="region" aria-label="Live captions"></div>
+    <!-- Screen readers and braille displays get finished sentences only: the growing line changes several times a second -->
+    <div id="spoken" class="sr-only" role="log" aria-live="polite" aria-label="New captions"></div>
     <p id="empty" class="empty">Waiting for the lecturer to start captions…</p>
-    <button id="jump" type="button" class="jump" hidden>Jump to live <span aria-hidden="true">↓</span></button>
+    <button id="jump" type="button" class="jump" hidden><span id="jump-text">Jump to live</span> <span aria-hidden="true">↓</span></button>
   </main>
+  <footer id="foot" class="foot" hidden>
+    <button id="lost" type="button" aria-pressed="false">Can't follow</button>
+    <span id="lost-note" role="status">Anonymous</span>
+  </footer>
 
   <dialog id="info" aria-labelledby="info-h">
     <h2 id="info-h">About these captions</h2>
     <ul>
-      <li>The captions are made by speech recognition (AI) running on the CampusCaption server of this lecture. The audio is not recorded or sent to third parties.</li>
-      <li>They can contain mistakes, especially technical terms, names and numbers.</li>
-      <li>This page does not ask who you are and the server stores nothing about you. Your text size and colours are saved only in this browser.</li>
-      <li>When the lecturer clears the screen, the text disappears here too. When the session ends, the server deletes the captions.</li>
+      <li>They are made by speech recognition (AI) and can be wrong, above all names, numbers and technical terms.</li>
+      <li>The audio is not recorded. The captions are deleted when the lecture ends.</li>
+      <li><b>Can't follow</b> shows the lecturer how many people pressed it, never who.</li>
     </ul>
     <form method="dialog"><button class="primary" type="submit">OK</button></form>
   </dialog>
