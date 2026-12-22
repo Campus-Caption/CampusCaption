@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="CampusCaption: live captions on the lecturer's laptop and on a student's phone" width="100%">
+  <img src="docs/images/banner.png?v=c624e58" alt="CampusCaption: live captions on the lecturer's laptop and on a student's phone" width="100%">
 </p>
 
 # CampusCaption
