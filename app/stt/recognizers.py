@@ -112,19 +112,21 @@ class ChunkedRecognizer:
         complete_pause_s: float = 0.51,
         hold_back: int = 1,
         max_utterance_s: float = 12.0,
+        end_silence_ms: int = 640,
     ) -> None:
         """`transcribe` decodes finished sentences, `preview` (default: the same) the live previews.
         `partial_interval`: shortest time between two previews (slow machines automatically take longer);
         `partial_min_s`: speech needed before the first one; `partial_step_s`: new audio needed for the next one;
         `draft_pause_s`: pause after which the sentence is decoded as if it had ended;
         `complete_pause_s`: pause that ends a sentence which sounds complete;
+        `end_silence_ms`: pause that ends any other sentence;
         `hold_back`: newest words of a preview that wait for the next one, the sound of the last word is often cut off."""
         self._emit = emit
         self._transcribe = transcribe
         self._preview = preview or transcribe
         self.level = AudioLevel()
         self._vad = vad or SileroVad()
-        self._seg = Segmenter(max_utterance_s=max_utterance_s)
+        self._seg = Segmenter(max_utterance_s=max_utterance_s, end_ms=end_silence_ms)
         self._interval, self._partial_min, self._step = partial_interval, partial_min_s, partial_step_s
         self._draft_pause, self._complete_pause = draft_pause_s, complete_pause_s
         self._hold_back = hold_back

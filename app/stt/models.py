@@ -63,6 +63,12 @@ LOCAL_MODELS: dict[str, dict] = {
         "pip": "torch transformers mistral-common[audio]",
         "size": "9 GB",
     },
+    "cohere": {
+        "label": "Cohere Transcribe 2.0 (needs 5 GB of free graphics memory)",
+        "needs": ("torch", "transformers", "accelerate"),
+        "pip": "torch 'transformers>=5.27' accelerate sentencepiece protobuf soundfile",
+        "size": "4.5 GB",
+    },
 }
 
 Factory = Callable[[Settings, str, Callable[[float, str], None]], BatchEngine]
@@ -97,6 +103,13 @@ def _whisper_factory(cfg: Settings, key: str, progress) -> BatchEngine:
     return WorkerEngine(key, str(Path(cfg.stt_model_dir) / "whisper"), cfg.stt_device, THREADS)
 
 
+def _cohere_factory(cfg: Settings, key: str, progress) -> BatchEngine:
+    from app.stt.engines.worker import WorkerEngine, cohere
+
+    progress(0.1, "Loading model (first time downloads ~4.5 GB)")
+    return WorkerEngine(key, "", cfg.stt_device, THREADS, build=cohere)
+
+
 # Tests replace entries here with fakes.
 FACTORIES: dict[str, Factory] = {
     "nemotron": _nemotron_factory,
@@ -104,6 +117,7 @@ FACTORIES: dict[str, Factory] = {
     "whisper-turbo": _whisper_factory,
     "whisper-small": _whisper_factory,
     "voxtral": _voxtral_factory,
+    "cohere": _cohere_factory,
 }
 _REAL_FACTORIES = set(FACTORIES.values())
 

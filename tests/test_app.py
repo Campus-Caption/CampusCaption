@@ -79,7 +79,8 @@ def test_pages_and_every_static_file_they_use_load(client):
 
 def test_engines_list_only_local_models(client):
     data = client.get("/api/captions/engines").json()
-    assert [m["id"] for m in data["models"]] == ["nemotron", "parakeet", "whisper-turbo", "whisper-small", "voxtral"]
+    assert [m["id"] for m in data["models"]] == ["nemotron", "parakeet", "whisper-turbo", "whisper-small", "voxtral",
+                                                 "cohere"]
     assert "never recorded or sent to third parties" in data["privacy"]
     assert data["auth_required"] is False
 

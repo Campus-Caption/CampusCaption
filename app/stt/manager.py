@@ -329,7 +329,9 @@ class CaptionSession:
             text = await self.mgr.models.transcribe(key, audio, lang, self.settings.terms, preview_lane)
             return self._fixer(text)
 
-        return ChunkedRecognizer(emit, transcribe, preview=lambda audio: transcribe(audio, lane))
+        return ChunkedRecognizer(emit, transcribe, preview=lambda audio: transcribe(audio, lane),
+                                 end_silence_ms=self.mgr.cfg.stt_end_silence_ms,
+                                 max_utterance_s=self.mgr.cfg.stt_max_sentence_s)
 
     # ------------------------------------------------------------------ recogniser events
     def _caption_id(self, ch: Channel, gen: int, local: int) -> int:

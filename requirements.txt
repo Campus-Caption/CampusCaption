@@ -23,6 +23,14 @@ nvidia-cudnn-cu12==9.*; platform_system != "Darwin"
 # transformers>=5.2.0
 # mistral-common[audio]>=1.8
 
+# Optional: Cohere Transcribe 2.0. Needs an NVIDIA GPU (~5 GB free) and downloads ~4.5 GB. Same note about PyTorch.
+# torch>=2.4
+# transformers>=5.27
+# accelerate
+# sentencepiece
+# protobuf
+# soundfile
+
 # Tests
 pytest>=8.0
 pytest-asyncio>=0.24

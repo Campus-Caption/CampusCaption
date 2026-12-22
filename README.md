@@ -94,7 +94,9 @@ Everything works without changing anything. If you want to, edit `.env` (created
 | `STT_DEFAULT_LANGUAGE` | `de`, `en`, … or `auto`. |
 | `HOST` | `0.0.0.0` lets phones connect (default); `127.0.0.1` keeps it to this computer. |
 | `PUBLIC_URL` | Only if the join link shows the wrong address, e.g. behind a reverse proxy. |
-| `STT_DEVICE` | `auto`, `cuda` or `cpu` for the Whisper and Voxtral models. |
+| `STT_DEVICE` | `auto`, `cuda` or `cpu` for the Whisper, Voxtral and Cohere models. |
+| `STT_END_SILENCE_MS` | Pause that ends a sentence which does not sound complete (default 640). Longer = fewer torn sentences, but later captions. |
+| `STT_MAX_SENTENCE_S` | Longest sentence before it is cut (default 12). |
 
 ---
 
@@ -109,6 +111,7 @@ You can switch models in the console, even during a lecture.
 | **Whisper large-v3-turbo** | 99 languages | An NVIDIA GPU is recommended |
 | **Whisper small** | 99 languages on modest hardware | Any laptop, lower accuracy |
 | **Voxtral Mini 4B** | The most accurate | NVIDIA GPU with ~16 GB, ~9 GB download, plus the optional lines in `requirements.txt` |
+| **Cohere Transcribe 2.0** | Fewest mistakes in our German tests; choose the language, it can't detect it | NVIDIA GPU with ~5 GB free, ~4.5 GB download, plus the optional lines in `requirements.txt` |
 
 To see which one suits your computer, run every downloaded model on a short test recording:
 
