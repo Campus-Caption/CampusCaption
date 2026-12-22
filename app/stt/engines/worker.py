@@ -1,4 +1,4 @@
-"""Runs Whisper in a process of its own, so a graphics card failure cannot take the captions down.
+"""Runs Whisper (and Cohere) in a process of its own, so a graphics card failure cannot take the captions down.
 
 When the driver resets or memory runs out, every further GPU call in that process fails ("CUDA failed with error
 unknown error"); only a new process gets the card back. So the server talks to a child process: if it reports a GPU
@@ -28,6 +28,12 @@ def _whisper(key: str, root: str, device: str, threads: int):
     from app.stt.engines.whisper import WhisperEngine
 
     return WhisperEngine(key, root, device, threads)
+
+
+def cohere(key: str, root: str, device: str, threads: int):
+    from app.stt.engines.cohere import CohereEngine
+
+    return CohereEngine(device)
 
 
 def _serve(pipe, build, args) -> None:
